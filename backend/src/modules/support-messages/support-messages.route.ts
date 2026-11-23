@@ -1,13 +1,12 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { SupportMessagesController } from "./support-messages.controller";
-import type { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import type { RolesMiddleware } from "../../config/middlewares/roles.middleware";
-import { ProtectedMiddleware } from "../../config/middlewares/protected.middleware";
+import type { Lykos, AuthMiddleware } from 'lykosjs'
+import { SupportMessagesController } from './support-messages.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
 
 export class SupportMessagesRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: SupportMessagesController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -19,32 +18,20 @@ export class SupportMessagesRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
     // Protected routes
-    this.bob.spongPost(
-      "/api/support-messages/:conversationId",
-      this.controller.create,
-      protectedMiddleware.auth(),
-    );
+    this.app.group('/api/support-messages', (auth) => {
+      auth.use(protectedMiddleware.auth())
 
-    this.bob.spongGet(
-      "/api/support-messages/:conversationId",
-      this.controller.findAll,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongPatch(
-      "/api/support-messages/:conversationId",
-      this.controller.markAllAsRead,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongDelete(
-      "/api/support-messages/:conversationId/:messageId",
-      this.controller.delete,
-      protectedMiddleware.auth(),
-      protectedMiddleware.adminAndSupport(),
-    );
+      auth.POST('/:conversationId', this.controller.create)
+      auth.GET('/:conversationId', this.controller.findAll)
+      auth.PATCH('/:conversationId', this.controller.markAllAsRead)
+      auth.PATCH(
+        '/:conversationId/:messageId',
+        this.controller.delete,
+        protectedMiddleware.adminAndSupport(),
+      )
+    })
   }
 }
