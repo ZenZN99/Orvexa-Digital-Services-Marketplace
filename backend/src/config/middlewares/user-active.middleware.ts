@@ -1,25 +1,25 @@
-import type { SpongRequest, SpongResponse } from "riser-bob";
+import type { Context, Reply } from 'lykosjs'
 
 export class UserActiveMiddleware {
   readonly middleware = async (
-    spongReq: SpongRequest,
-    spongRes: SpongResponse,
+    ctx: Context,
+    reply: Reply,
     spongNext: () => Promise<Response>,
   ): Promise<Response> => {
-    if (!spongReq.user) {
-      return spongRes.SpongUnauthorized({
+    if (!ctx.user) {
+      return reply.Unauthorized({
         success: false,
-        message: "You are not authenticated",
-      });
+        message: 'You are not authenticated',
+      })
     }
 
-    if (!spongReq.user.isActive) {
-      return spongRes.SpongForbidden({
+    if (!ctx.user.isActive) {
+      return reply.Forbidden({
         success: false,
-        message: "Your account is inactive",
-      });
+        message: 'Your account is inactive',
+      })
     }
 
-    return spongNext();
-  };
+    return spongNext()
+  }
 }
