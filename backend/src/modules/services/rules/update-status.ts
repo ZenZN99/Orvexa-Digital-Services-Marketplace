@@ -1,7 +1,7 @@
-import type { ValidationSchema } from 'riser-bob';
-import { ServiceStatus } from '../schemas/enums/service.enum';
+import { defineSchema, Validator } from 'lykosjs'
+import { ServiceStatus } from '../schemas/enums/service.enum'
 
-export const UpdateServiceStatusRule = {
-  status: ['required', `enum:${Object.values(ServiceStatus).join(',')}`],
-  reason: ['nullable', 'string'],
-} satisfies ValidationSchema;
+export const UpdateServiceStatusRule = defineSchema({
+  status: Validator.enum(ServiceStatus).required(),
+  reason: Validator.text().nullable(),
+})

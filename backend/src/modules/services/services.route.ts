@@ -1,14 +1,13 @@
-import type { RiserBob } from 'riser-bob';
-import { AuthMiddleware } from 'riser-bob';
-import { ServicesController } from './services.controller';
-import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware';
-import type { RolesMiddleware } from '../../config/middlewares/roles.middleware';
-import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware';
-import type { UserVerificationMiddleware } from '../../config/middlewares/user-verification.middleware';
+import type { AuthMiddleware, Lykos } from 'lykosjs'
+import { ServicesController } from './services.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
+import type { UserVerificationMiddleware } from '../../config/middlewares/user-verification.middleware'
 
 export class ServicesRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: ServicesController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -21,64 +20,42 @@ export class ServicesRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
-    // Public routes
+    this.app.group('/api/services', (guest) => {
+      // Public routes
+      guest.GET('/', this.controller.findAll)
+      guest.GET('/:serviceId', this.controller.findOne)
 
-    this.bob.spongGet('/api/services', this.controller.findAll);
+      // Protected routes
+      guest.group('/', (auth) => {
+        auth.use(protectedMiddleware.auth())
 
-    this.bob.spongGet('/api/services/:serviceId', this.controller.findOne);
+        auth.GET('/me', this.controller.findMe)
+        auth.GET('/freelancer/:userId', this.controller.findByFreelancer)
 
-    // Protected routes
+        auth.group('/', (verified) => {
+          verified.use(this.userVerificationMiddleware.middleware)
 
-    this.bob.spongPost(
-      '/api/services',
-      this.controller.create,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.freelancer(),
-    );
+          verified.PUT('/:serviceId', this.controller.update)
+          verified.DELETE('/:serviceId', this.controller.delete)
 
-    this.bob.spongGet(
-      '/api/services/me',
-      this.controller.findMe,
-      protectedMiddleware.auth(),
-    );
+          // Verified freelancer
+          verified.group('/', (freelancer) => {
+            freelancer.use(protectedMiddleware.freelancer())
 
-    this.bob.spongGet(
-      '/api/services/freelancer/:userId',
-      this.controller.findByFreelancer,
-      protectedMiddleware.auth(),
-    );
+            freelancer.POST('/', this.controller.create)
+          })
 
-    this.bob.spongGet(
-      '/api/services/pending',
-      this.controller.findPending,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.admin(),
-    );
+          // Verified admin
+          verified.group('/', (admin) => {
+            admin.use(protectedMiddleware.admin())
 
-    this.bob.spongPut(
-      '/api/services/:serviceId',
-      this.controller.update,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-    );
-
-    this.bob.spongPut(
-      '/api/services/:serviceId/status',
-      this.controller.updateStatus,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.admin(),
-    );
-
-    this.bob.spongDelete(
-      '/api/services/:serviceId',
-      this.controller.delete,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-    );
+            admin.GET('/pending', this.controller.findPending)
+            admin.PUT('/:serviceId/status', this.controller.updateStatus)
+          })
+        })
+      })
+    })
   }
 }

@@ -1,268 +1,172 @@
-import { type SpongHandler } from 'riser-bob';
-import { ServiceStatus } from './schemas/enums/service.enum';
-import { getPagination } from '../../utilities/pagination';
-import type { ServicesService } from './services.service';
-import type { AuthenticationUser } from '../users/schemas/user.schema';
+import type { ContextHandler } from 'lykosjs'
+import { ServiceStatus } from './schemas/enums/service.enum'
+import { getPagination } from '../../utilities/pagination'
+import type { ServicesService } from './services.service'
+import type { AuthenticationUser } from '../users/schemas/user.schema'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class ServicesController {
   constructor(private readonly servicesService: ServicesService) {}
-  readonly create: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
-    const formData = await spongReq.formData();
+  readonly create: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const formData = await ctx.formData()
 
-    const result = await this.servicesService.create(userId, formData);
+    const result = await this.servicesService.create(userId, formData)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-        ...('errors' in result ? { errors: result.errors } : {}),
-      });
-    }
-
-    return spongRes.SpongCreated({
+    return reply.Created({
       success: result.success,
       message: result.message,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findAll: SpongHandler = async (spongReq, spongRes) => {
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findAll: ContextHandler = async (ctx, reply) => {
+    const { page, limit, offset } = getPagination(ctx)
 
-    const result = await this.servicesService.findAll(page, limit, offset);
+    const result = await this.servicesService.findAll(page, limit, offset)
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: {
         services: result.data,
         pagination: result.pagination,
       },
-    });
-  };
+    })
+  }
 
-  readonly findMe: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
+  readonly findMe: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
 
-    const result = await this.servicesService.findMe(userId);
+    const result = await this.servicesService.findMe(userId)
 
-    if ('error' in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findByFreelancer: SpongHandler = async (spongReq, spongRes) => {
-    const { userId } = spongReq.params;
+  readonly findByFreelancer: ContextHandler = async (ctx, reply) => {
+    const { userId } = ctx.params
 
     if (!userId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'User ID is required',
-      });
+      })
     }
 
-    const result = await this.servicesService.findByFreelancer(userId);
+    const result = await this.servicesService.findByFreelancer(userId)
 
-    if ('error' in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findOne: SpongHandler = async (spongReq, spongRes) => {
-    const { serviceId } = spongReq.params;
+  readonly findOne: ContextHandler = async (ctx, reply) => {
+    const { serviceId } = ctx.params
 
     if (!serviceId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Service ID is required',
-      });
+      })
     }
 
-    const result = await this.servicesService.findOne(serviceId);
+    const result = await this.servicesService.findOne(serviceId)
 
-    if ('error' in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findPending: SpongHandler = async (spongReq, spongRes) => {
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findPending: ContextHandler = async (ctx, reply) => {
+    const { page, limit, offset } = getPagination(ctx)
 
-    const result = await this.servicesService.findPending(page, limit, offset);
+    const result = await this.servicesService.findPending(page, limit, offset)
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: {
         services: result.data,
         pagination: result.pagination,
       },
-    });
-  };
+    })
+  }
 
-  readonly update: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
-    const { serviceId } = spongReq.params;
+  readonly update: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const { serviceId } = ctx.params
 
     if (!serviceId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Service ID is required',
-      });
+      })
     }
 
-    const formData = await spongReq.formData();
+    const formData = await ctx.formData()
 
-    const result = await this.servicesService.update(
-      userId,
-      serviceId,
-      formData,
-    );
+    const result = await this.servicesService.update(userId, serviceId, formData)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-        ...('errors' in result ? { errors: result.errors } : {}),
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       message: result.message,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly updateStatus: SpongHandler = async (spongReq, spongRes) => {
-    const adminId = spongReq.user!.id;
-    const { serviceId } = spongReq.params;
+  readonly updateStatus: ContextHandler = async (ctx, reply) => {
+    const adminId = ctx.user!.id
+    const { serviceId } = ctx.params
 
     if (!serviceId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Service ID is required',
-      });
+      })
     }
 
-    const body = await spongReq.json<{
-      status: ServiceStatus;
-      reason: string;
-    }>();
+    const body = await ctx.json<{
+      status: ServiceStatus
+      reason: string
+    }>()
 
     const result = await this.servicesService.updateStatus(
       adminId,
       serviceId,
       body.status,
       body.reason,
-    );
+    )
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      if (result.statusCode === 422) {
-        return spongRes.SpongUnprocessableContent({
-          success: false,
-          message: result.message,
-          errors: result.errors,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       message: result.message,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly delete: SpongHandler = async (spongReq, spongRes) => {
-    const currentUser = spongReq.user;
-    const { serviceId } = spongReq.params;
+  readonly delete: ContextHandler = async (ctx, reply) => {
+    const currentUser = ctx.user
+    const { serviceId } = ctx.params
 
     if (!serviceId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Service ID is required',
-      });
+      })
     }
 
-    const result = await this.servicesService.delete(
-      currentUser as AuthenticationUser,
-      serviceId,
-    );
+    const result = await this.servicesService.delete(currentUser as AuthenticationUser, serviceId)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      if (result.statusCode === 403) {
-        return spongRes.SpongForbidden({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       message: result.message,
-    });
-  };
+    })
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }

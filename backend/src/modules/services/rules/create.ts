@@ -1,12 +1,12 @@
-import type { ValidationSchema } from 'riser-bob';
-import { ServiceCategory } from '../schemas/enums/service.enum';
+import { defineSchema, Validator } from 'lykosjs'
+import { ServiceCategory } from '../schemas/enums/service.enum'
 
-export const CreateServiceRule = {
-  category: ['required', `enum:${Object.values(ServiceCategory).join(',')}`],
-  title: ['required', 'string', 'minLength:10', 'maxLength:150'],
-  description: ['required', 'string', 'minLength:50', 'maxLength:5000'],
-  features: ['required', 'array', 'minItems:1', 'maxItems:10'],
-  keywords: ['required', 'array', 'minItems:1', 'maxItems:10'],
-  price: ['required', 'number', 'min:1'],
-  deliveryDays: ['required', 'number', 'min:1', 'max:90'],
-} satisfies ValidationSchema;
+export const CreateServiceRule = defineSchema({
+  category: Validator.enum(ServiceCategory).required(),
+  title: Validator.string(10, 150).required(),
+  description: Validator.string(50, 5000).required(),
+  features: Validator.array(1, 10).required(),
+  keywords: Validator.array(1, 10).required(),
+  price: Validator.number(1, Number.MAX_SAFE_INTEGER).required(),
+  deliveryDays: Validator.number(1, 90).required(),
+})
