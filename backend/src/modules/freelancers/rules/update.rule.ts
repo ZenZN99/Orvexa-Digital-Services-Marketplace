@@ -1,9 +1,9 @@
-import type { ValidationSchema } from 'riser-bob';
-import { JobTitle } from '../schemas/enums/freelancers.enum';
+import { defineSchema, Validator } from 'lykosjs'
+import { JobTitle } from '../schemas/enums/freelancers.enum'
 
-export const UpdateFreelancerRule = {
-  jobTitle: ['nullable', `enum:${Object.values(JobTitle).join(',')}`],
-  about: ['nullable', 'string', 'minLength:3', 'maxLength:500'],
-  skills: ['nullable', 'array', 'maxItems:10'],
-  website: ['nullable', 'url'],
-} satisfies ValidationSchema;
+export const UpdateFreelancerRule = defineSchema({
+  jobTitle: Validator.enum(JobTitle).nullable(),
+  about: Validator.string(3, 500).nullable(),
+  skills: Validator.array(1, 10).nullable(),
+  website: Validator.text().url().nullable(),
+})
