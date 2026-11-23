@@ -1,13 +1,12 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { UsersController } from "./users.controller";
-import type { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import type { RolesMiddleware } from "../../config/middlewares/roles.middleware";
-import { ProtectedMiddleware } from "../../config/middlewares/protected.middleware";
+import { UsersController } from './users.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
+import type { AuthMiddleware, Lykos } from 'lykosjs'
 
 export class UsersRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: UsersController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -19,26 +18,18 @@ export class UsersRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
     // Public routes
-    this.bob.spongGet("/api/users", this.controller.findAll);
-    this.bob.spongGet("/api/users/:id", this.controller.findOne);
+    this.app.group('/api/users', (guest) => {
+      guest.GET('/', this.controller.findAll)
+      guest.GET('/:id', this.controller.findOne)
 
-    // Protected routes
-
-    this.bob.spongPatch(
-      "/api/users/:id",
-      this.controller.updateRole,
-      protectedMiddleware.auth(),
-      protectedMiddleware.admin(),
-    );
-
-    this.bob.spongDelete(
-      "/api/users/:id",
-      this.controller.block,
-      protectedMiddleware.auth(),
-      protectedMiddleware.admin(),
-    );
+      // Protected routes
+      guest.group('/', (auth) => {
+        auth.PATCH('/:id', this.controller.updateRole, protectedMiddleware.admin())
+        auth.DELETE('/:id', this.controller.block, protectedMiddleware.admin())
+      })
+    })
   }
 }

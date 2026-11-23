@@ -1,52 +1,39 @@
-import type { RiserBob } from 'riser-bob';
-import { AuthMiddleware } from 'riser-bob';
-import { UsersController } from './users.controller';
-import { UsersRouter } from './users.route';
-import { UserSchema } from './schemas/user.schema';
-import { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware';
-import { RolesMiddleware } from '../../config/middlewares/roles.middleware';
-import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema';
-import { UserVerificationSchema } from '../user-verifications/schemas/user-verification.schema';
-import { verifyUser } from '../../config/token/verify-user';
-import { UsersService } from './users.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { NotificationSchema } from '../notifications/schemas/notification.schema';
-import { NotificationGateway } from '../../config/gateways/notification.gateway';
-import type { Server } from 'socket.io';
+import { bind, value, defineAuth, DIModule, Lykos, AuthMiddleware } from 'lykosjs'
+import { UsersController } from './users.controller'
+import { UsersRouter } from './users.route'
+import { UsersService } from './users.service'
+import { UserSchema } from './schemas/user.schema'
+import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import { UserVerificationSchema } from '../user-verifications/schemas/user-verification.schema'
+import { NotificationsModule } from '../notifications/notifications.module'
+import { NotificationsService } from '../notifications/notifications.service'
+import { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import { RolesMiddleware } from '../../config/middlewares/roles.middleware'
 
-export class UsersModule {
-  register(bob: RiserBob, io: Server): void {
-    const notificationGateway = new NotificationGateway(io);
-
-    const notificationsService = new NotificationsService(
-      NotificationSchema,
-      notificationGateway,
-    );
-
-    const service = new UsersService(
-      UserSchema,
-      UserProfileSchema,
-      UserVerificationSchema,
-      notificationsService,
-    );
-    const controller = new UsersController(service);
-
-    const authMiddleware = new AuthMiddleware(verifyUser, {
-      mode: 'cookie',
-      cookieName: 'token',
-    });
-
-    const userActiveMiddleware = new UserActiveMiddleware();
-    const rolesMiddleware = new RolesMiddleware();
-
-    const router = new UsersRouter(
-      bob,
-      controller,
-      authMiddleware,
-      userActiveMiddleware,
-      rolesMiddleware,
-    );
-
-    router.register();
-  }
+export class UsersModule extends DIModule {
+  override imports = [NotificationsModule]
+  override providers = [
+    value(UserSchema),
+    value(UserProfileSchema),
+    value(UserVerificationSchema),
+    bind(UsersService, UserSchema, UserProfileSchema, UserVerificationSchema, NotificationsService),
+    UserActiveMiddleware,
+    RolesMiddleware,
+  ]
+  override controllers = [bind(UsersController, UsersService)]
+  override routers = [
+    bind(
+      UsersRouter,
+      Lykos,
+      UsersController,
+      AuthMiddleware,
+      UserActiveMiddleware,
+      RolesMiddleware,
+    ),
+  ]
+  override auth = defineAuth({
+    verifier: UsersController,
+    mode: 'cookie',
+    cookieName: 'token',
+  })
 }
