@@ -1,6 +1,6 @@
-import type { ValidationSchema } from "riser-bob";
+import { defineSchema, Validator } from 'lykosjs'
 
-export const CreateReviewRule = {
-  rating: ["required", "number", "min:1", "max:5"],
-  comment: ["nullable", "string", "minLength:10", "maxLength:200"],
-} satisfies ValidationSchema;
+export const CreateReviewRule = defineSchema({
+  rating: Validator.number(1, 5).required(),
+  comment: Validator.string(10, 200).nullable(),
+})

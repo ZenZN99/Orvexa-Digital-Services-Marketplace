@@ -1,30 +1,24 @@
-import { beforeEach, describe, expect, it, mock, type Mock } from 'bun:test';
-import type { SpongHandler } from 'riser-bob';
-import { getPagination } from '../../../utilities/pagination';
-import type { AuthenticationUser } from '../../users/schemas/user.schema';
-import { ReviewsController } from '../reviews.controller';
-import type { ReviewsService } from '../reviews.service';
+import { beforeEach, describe, expect, it, mock, type Mock } from 'bun:test'
+import type { ContextHandler } from 'lykosjs'
+import type { AuthenticationUser } from '../../users/schemas/user.schema'
+import { ReviewsController } from '../reviews.controller'
+import type { ReviewsService } from '../reviews.service'
 
 // ───────────────────────── types ─────────────────────────
 
-type SpongReq = Parameters<SpongHandler>[0];
-type SpongRes = Parameters<SpongHandler>[1];
+type HandlerCtx = Parameters<ContextHandler>[0]
+type HandlerReply = Parameters<ContextHandler>[1]
 
-interface ErrorResult {
-  error: true;
-  statusCode: number;
-  message: string;
+interface Tagged {
+  type: string
+  payload: unknown
 }
 
-interface NotFoundResult {
-  error: true;
-  message: string;
+interface FakeReply {
+  OK: Mock<(payload: unknown) => Tagged>
+  Created: Mock<(payload: unknown) => Tagged>
+  BadRequest: Mock<(payload: unknown) => Tagged>
 }
-
-type ListResult =
-  | NotFoundResult
-  | { result: unknown }
-  | { cachedReviews: unknown };
 
 interface FakeReviewsService {
   create: Mock<
@@ -32,435 +26,261 @@ interface FakeReviewsService {
       clientId: string,
       contractId: string,
       body: { rating: number; comment: string | null },
-    ) => Promise<
-      ErrorResult | { success: true; message: string; data: unknown }
-    >
-  >;
-  findMe: Mock<
-    (
-      userId: string,
-      page?: number,
-      limit?: number,
-      offset?: number,
-    ) => Promise<ListResult>
-  >;
+    ) => Promise<{ success: boolean; message: string; data: unknown }>
+  >
+  findMe: Mock<(userId: string, page?: number, limit?: number, offset?: number) => Promise<unknown>>
   findByFreelancer: Mock<
-    (
-      userId: string,
-      page?: number,
-      limit?: number,
-      offset?: number,
-    ) => Promise<ListResult>
-  >;
+    (userId: string, page?: number, limit?: number, offset?: number) => Promise<unknown>
+  >
   findAllByService: Mock<
-    (
-      serviceId: string,
-      page?: number,
-      limit?: number,
-      offset?: number,
-    ) => Promise<{ result: unknown } | { cachedReviews: unknown }>
-  >;
-  findOne: Mock<
-    (
-      reviewId: string,
-    ) => Promise<
-      NotFoundResult | { review: unknown } | { cachedReview: unknown }
-    >
-  >;
-}
-
-interface Tagged {
-  type: string;
-  payload: unknown;
-}
-
-interface FakeSpongRes {
-  SpongOK: Mock<(payload: unknown) => Tagged>;
-  SpongCreated: Mock<(payload: unknown) => Tagged>;
-  SpongBadRequest: Mock<(payload: unknown) => Tagged>;
-  SpongNotFound: Mock<(payload: unknown) => Tagged>;
+    (serviceId: string, page?: number, limit?: number, offset?: number) => Promise<unknown>
+  >
+  findOne: Mock<(reviewId: string) => Promise<{ review: unknown }>>
 }
 
 // ───────────────────────── helpers ─────────────────────────
 
-const currentUser = { id: 'user-1' } as unknown as AuthenticationUser;
+const currentUser = { id: 'user-1' } as unknown as AuthenticationUser
 
-const makeReq = (
+const makeCtx = (
   options: {
-    params?: Record<string, string>;
-    query?: URLSearchParams;
-    body?: unknown;
+    params?: Record<string, string>
+    query?: URLSearchParams
+    body?: unknown
   } = {},
 ) => {
-  const json = mock(async (): Promise<unknown> => options.body);
-
-  const req = {
+  const json = mock(async (): Promise<unknown> => options.body)
+  const ctx = {
     user: currentUser,
     params: options.params ?? {},
     query: options.query ?? new URLSearchParams(),
     json,
-  } as unknown as SpongReq;
+  }
+  return { ctx, json }
+}
 
-  return { req, json };
-};
+const tagged = (type: string) => mock((payload: unknown): Tagged => ({ type, payload }))
 
-const tagged = (type: string) =>
-  mock((payload: unknown): Tagged => ({ type, payload }));
+const asTagged = (result: unknown): Tagged => result as Tagged
 
-// Handlers are typed as returning `void | Response`; in these tests they return the
-// tagged objects produced by the fake SpongRes.
-const asTagged = (result: unknown): Tagged => result as Tagged;
+const run = (handler: ContextHandler, ctx: object, reply: FakeReply) =>
+  handler(ctx as unknown as HandlerCtx, reply as unknown as HandlerReply)
 
 const badRequest = (message: string) => ({
   type: 'bad-request',
   payload: { success: false, message },
-});
+})
 
-const notFound = (message: string) => ({
-  type: 'not-found',
-  payload: { success: false, message },
-});
+const pageQuery = () => new URLSearchParams({ page: '2', limit: '5' })
 
 // ───────────────────────── tests ─────────────────────────
 
 describe('ReviewsController', () => {
-  let reviewsService: FakeReviewsService;
-  let spongRes: FakeSpongRes;
-  let res: SpongRes;
-  let controller: ReviewsController;
+  let reviewsService: FakeReviewsService
+  let reply: FakeReply
+  let controller: ReviewsController
 
   beforeEach(() => {
     reviewsService = {
-      create: mock(
-        async (
-          _clientId: string,
-          _contractId: string,
-          _body: { rating: number; comment: string | null },
-        ): Promise<
-          ErrorResult | { success: true; message: string; data: unknown }
-        > => ({ success: true, message: 'created', data: null }),
-      ),
-      findMe: mock(
-        async (
-          _userId: string,
-          _page?: number,
-          _limit?: number,
-          _offset?: number,
-        ): Promise<ListResult> => ({ result: {} }),
-      ),
-      findByFreelancer: mock(
-        async (
-          _userId: string,
-          _page?: number,
-          _limit?: number,
-          _offset?: number,
-        ): Promise<ListResult> => ({ result: {} }),
-      ),
-      findAllByService: mock(
-        async (
-          _serviceId: string,
-          _page?: number,
-          _limit?: number,
-          _offset?: number,
-        ): Promise<{ result: unknown } | { cachedReviews: unknown }> => ({
-          result: {},
-        }),
-      ),
-      findOne: mock(
-        async (
-          _reviewId: string,
-        ): Promise<
-          NotFoundResult | { review: unknown } | { cachedReview: unknown }
-        > => ({ review: null }),
-      ),
-    };
+      create: mock(async () => ({ success: true, message: 'created', data: null as unknown })),
+      findMe: mock(async () => ({ success: true, data: {} }) as unknown),
+      findByFreelancer: mock(async () => ({ success: true, data: {} }) as unknown),
+      findAllByService: mock(async () => ({ success: true, data: {} }) as unknown),
+      findOne: mock(async () => ({ review: null as unknown })),
+    }
 
-    spongRes = {
-      SpongOK: tagged('ok'),
-      SpongCreated: tagged('created'),
-      SpongBadRequest: tagged('bad-request'),
-      SpongNotFound: tagged('not-found'),
-    };
-    res = spongRes as unknown as SpongRes;
+    reply = {
+      OK: tagged('ok'),
+      Created: tagged('created'),
+      BadRequest: tagged('bad-request'),
+    }
 
-    controller = new ReviewsController(
-      reviewsService as unknown as ReviewsService,
-    );
-  });
+    controller = new ReviewsController(reviewsService as unknown as ReviewsService)
+  })
 
   // ───────────────────────── create ─────────────────────────
   describe('create', () => {
-    const body = { rating: 5, comment: 'Great work' };
+    const body = { rating: 5, comment: 'Great work' }
 
     it('returns 400 when the contract id is missing', async () => {
-      const { req, json } = makeReq({ body });
+      const { ctx, json } = makeCtx({ body })
 
-      const result = await controller.create(req, res);
+      const result = await run(controller.create, ctx, reply)
 
-      expect(asTagged(result)).toEqual(badRequest('Contract ID is required'));
-      expect(json).not.toHaveBeenCalled();
-      expect(reviewsService.create).not.toHaveBeenCalled();
-    });
+      expect(asTagged(result)).toEqual(badRequest('Contract ID is required'))
+      expect(json).not.toHaveBeenCalled()
+      expect(reviewsService.create).not.toHaveBeenCalled()
+    })
 
     it('passes the client, the contract and the parsed body to the service', async () => {
-      const { req, json } = makeReq({
-        params: { contractId: 'contract-1' },
-        body,
-      });
+      const { ctx, json } = makeCtx({ params: { contractId: 'contract-1' }, body })
 
-      await controller.create(req, res);
+      await run(controller.create, ctx, reply)
 
-      expect(json).toHaveBeenCalledTimes(1);
-      expect(reviewsService.create).toHaveBeenCalledWith(
-        currentUser.id,
-        'contract-1',
-        body,
-      );
-    });
-
-    it('returns 404 when the service answers with statusCode 404', async () => {
-      reviewsService.create.mockResolvedValue({
-        error: true,
-        statusCode: 404,
-        message: 'Contract not found',
-      });
-
-      const result = await controller.create(
-        makeReq({ params: { contractId: 'contract-1' }, body }).req,
-        res,
-      );
-
-      expect(asTagged(result)).toEqual(notFound('Contract not found'));
-    });
-
-    it('returns 400 for any other service error', async () => {
-      reviewsService.create.mockResolvedValue({
-        error: true,
-        statusCode: 400,
-        message: 'Only completed contracts can be reviewed',
-      });
-
-      const result = await controller.create(
-        makeReq({ params: { contractId: 'contract-1' }, body }).req,
-        res,
-      );
-
-      expect(asTagged(result)).toEqual(
-        badRequest('Only completed contracts can be reviewed'),
-      );
-    });
+      expect(json).toHaveBeenCalledTimes(1)
+      expect(reviewsService.create).toHaveBeenCalledWith(currentUser.id, 'contract-1', body)
+    })
 
     it('returns 201 with the created review', async () => {
-      const data = { id: 'review-1' };
+      const data = { id: 'review-1' }
       reviewsService.create.mockResolvedValue({
         success: true,
         message: 'Review created successfully',
         data,
-      });
+      })
 
-      const result = await controller.create(
-        makeReq({ params: { contractId: 'contract-1' }, body }).req,
-        res,
-      );
+      const result = await run(
+        controller.create,
+        makeCtx({ params: { contractId: 'contract-1' }, body }).ctx,
+        reply,
+      )
 
       expect(asTagged(result)).toEqual({
         type: 'created',
-        payload: {
-          success: true,
-          message: 'Review created successfully',
-          data,
-        },
-      });
-    });
-  });
+        payload: { success: true, message: 'Review created successfully', data },
+      })
+    })
+
+    it('propagates service exceptions without replying', async () => {
+      reviewsService.create.mockRejectedValue(new Error('Failed to create review'))
+
+      expect(
+        run(controller.create, makeCtx({ params: { contractId: 'contract-1' }, body }).ctx, reply),
+      ).rejects.toThrow('Failed to create review')
+      expect(reply.Created).not.toHaveBeenCalled()
+    })
+  })
 
   // ───────────────────────── findMe ─────────────────────────
   describe('findMe', () => {
-    it('passes the request pagination to the service', async () => {
-      const { req } = makeReq({
-        query: new URLSearchParams({
-          page: '2',
-          limit: '5',
-        }),
-      });
+    it('passes the user and the request pagination to the service', async () => {
+      await run(controller.findMe, makeCtx({ query: pageQuery() }).ctx, reply)
 
-      await controller.findMe(req, res);
-
-      expect(reviewsService.findMe).toHaveBeenCalledWith(
-        currentUser.id,
-        2,
-        5,
-        5,
-      );
-    });
-
-    it('returns 404 when the service reports an error', async () => {
-      reviewsService.findMe.mockResolvedValue({
-        error: true,
-        message: 'Freelancer not found',
-      });
-
-      const result = await controller.findMe(makeReq().req, res);
-
-      expect(asTagged(result)).toEqual(notFound('Freelancer not found'));
-    });
+      expect(reviewsService.findMe).toHaveBeenCalledWith(currentUser.id, 2, 5, 5)
+    })
 
     it('returns the service result as it is', async () => {
-      const serviceResult = {
-        result: { success: true, data: [{ id: 'review-1' }] },
-      };
+      const serviceResult = { success: true, data: { reviews: [{ id: 'review-1' }] } }
+      reviewsService.findMe.mockResolvedValue(serviceResult)
 
-      reviewsService.findMe.mockResolvedValue(serviceResult);
+      const result = await run(controller.findMe, makeCtx().ctx, reply)
 
-      const result = await controller.findMe(makeReq().req, res);
+      expect(asTagged(result)).toEqual({ type: 'ok', payload: serviceResult })
+    })
 
-      expect(asTagged(result)).toEqual({
-        type: 'ok',
-        payload: serviceResult,
-      });
-    });
-  });
+    it('propagates service exceptions without replying', async () => {
+      reviewsService.findMe.mockRejectedValue(new Error('Freelancer not found'))
+
+      expect(run(controller.findMe, makeCtx().ctx, reply)).rejects.toThrow('Freelancer not found')
+      expect(reply.OK).not.toHaveBeenCalled()
+    })
+  })
+
   // ───────────────────────── findByFreelancer ─────────────────────────
   describe('findByFreelancer', () => {
     it('returns 400 when the user id is missing', async () => {
-      const result = await controller.findByFreelancer(makeReq().req, res);
+      const result = await run(controller.findByFreelancer, makeCtx().ctx, reply)
 
-      expect(asTagged(result)).toEqual(badRequest('User ID is required'));
-      expect(reviewsService.findByFreelancer).not.toHaveBeenCalled();
-    });
+      expect(asTagged(result)).toEqual(badRequest('User ID is required'))
+      expect(reviewsService.findByFreelancer).not.toHaveBeenCalled()
+    })
 
     it('passes the user id and the request pagination to the service', async () => {
-      const { req } = makeReq({
-        params: { userId: 'freelancer-user-1' },
-        query: new URLSearchParams({
-          page: '2',
-          limit: '5',
-        }),
-      });
+      await run(
+        controller.findByFreelancer,
+        makeCtx({ params: { userId: 'freelancer-user-1' }, query: pageQuery() }).ctx,
+        reply,
+      )
 
-      await controller.findByFreelancer(req, res);
-
-      expect(reviewsService.findByFreelancer).toHaveBeenCalledWith(
-        'freelancer-user-1',
-        2,
-        5,
-        5,
-      );
-    });
-
-    it('returns 404 when the service reports an error', async () => {
-      reviewsService.findByFreelancer.mockResolvedValue({
-        error: true,
-        message: 'Freelancer not found',
-      });
-
-      const result = await controller.findByFreelancer(
-        makeReq({ params: { userId: 'freelancer-user-1' } }).req,
-        res,
-      );
-
-      expect(asTagged(result)).toEqual(notFound('Freelancer not found'));
-    });
+      expect(reviewsService.findByFreelancer).toHaveBeenCalledWith('freelancer-user-1', 2, 5, 5)
+    })
 
     it('returns the service result as it is', async () => {
-      const serviceResult = { cachedReviews: { success: true, data: [] } };
+      const serviceResult = { success: true, data: { reviews: [] } }
+      reviewsService.findByFreelancer.mockResolvedValue(serviceResult)
 
-      reviewsService.findByFreelancer.mockResolvedValue(serviceResult);
+      const result = await run(
+        controller.findByFreelancer,
+        makeCtx({ params: { userId: 'freelancer-user-1' } }).ctx,
+        reply,
+      )
 
-      const result = await controller.findByFreelancer(
-        makeReq({ params: { userId: 'freelancer-user-1' } }).req,
-        res,
-      );
+      expect(asTagged(result)).toEqual({ type: 'ok', payload: serviceResult })
+    })
 
-      expect(asTagged(result)).toEqual({
-        type: 'ok',
-        payload: serviceResult,
-      });
-    });
-  });
+    it('propagates service exceptions without replying', async () => {
+      reviewsService.findByFreelancer.mockRejectedValue(new Error('Freelancer not found'))
+
+      expect(
+        run(controller.findByFreelancer, makeCtx({ params: { userId: 'u' } }).ctx, reply),
+      ).rejects.toThrow('Freelancer not found')
+      expect(reply.OK).not.toHaveBeenCalled()
+    })
+  })
 
   // ───────────────────────── findAllByService ─────────────────────────
   describe('findAllByService', () => {
     it('returns 400 when the service id is missing', async () => {
-      const result = await controller.findAllByService(makeReq().req, res);
+      const result = await run(controller.findAllByService, makeCtx().ctx, reply)
 
-      expect(asTagged(result)).toEqual(badRequest('Service ID is required'));
-      expect(reviewsService.findAllByService).not.toHaveBeenCalled();
-    });
+      expect(asTagged(result)).toEqual(badRequest('Service ID is required'))
+      expect(reviewsService.findAllByService).not.toHaveBeenCalled()
+    })
 
     it('passes the service id and the request pagination to the service', async () => {
-      const { req } = makeReq({
-        params: { serviceId: 'service-1' },
-        query: new URLSearchParams({
-          page: '2',
-          limit: '5',
-        }),
-      });
+      await run(
+        controller.findAllByService,
+        makeCtx({ params: { serviceId: 'service-1' }, query: pageQuery() }).ctx,
+        reply,
+      )
 
-      await controller.findAllByService(req, res);
-
-      expect(reviewsService.findAllByService).toHaveBeenCalledWith(
-        'service-1',
-        2,
-        5,
-        5,
-      );
-    });
+      expect(reviewsService.findAllByService).toHaveBeenCalledWith('service-1', 2, 5, 5)
+    })
 
     it('returns the service result as it is', async () => {
-      const serviceResult = { result: { success: true, data: [] } };
-      reviewsService.findAllByService.mockResolvedValue(serviceResult);
+      const serviceResult = { success: true, data: { reviews: [] } }
+      reviewsService.findAllByService.mockResolvedValue(serviceResult)
 
-      const result = await controller.findAllByService(
-        makeReq({ params: { serviceId: 'service-1' } }).req,
-        res,
-      );
+      const result = await run(
+        controller.findAllByService,
+        makeCtx({ params: { serviceId: 'service-1' } }).ctx,
+        reply,
+      )
 
-      expect(asTagged(result)).toEqual({
-        type: 'ok',
-        payload: serviceResult,
-      });
-    });
-  });
+      expect(asTagged(result)).toEqual({ type: 'ok', payload: serviceResult })
+    })
+  })
 
   // ───────────────────────── findOne ─────────────────────────
   describe('findOne', () => {
     it('returns 400 when the review id is missing', async () => {
-      const result = await controller.findOne(makeReq().req, res);
+      const result = await run(controller.findOne, makeCtx().ctx, reply)
 
-      expect(asTagged(result)).toEqual(badRequest('Review ID is required'));
-      expect(reviewsService.findOne).not.toHaveBeenCalled();
-    });
-
-    it('returns 404 when the service reports an error', async () => {
-      reviewsService.findOne.mockResolvedValue({
-        error: true,
-        message: 'Review not found',
-      });
-
-      const result = await controller.findOne(
-        makeReq({ params: { reviewId: 'review-1' } }).req,
-        res,
-      );
-
-      expect(reviewsService.findOne).toHaveBeenCalledWith('review-1');
-      expect(asTagged(result)).toEqual(notFound('Review not found'));
-    });
+      expect(asTagged(result)).toEqual(badRequest('Review ID is required'))
+      expect(reviewsService.findOne).not.toHaveBeenCalled()
+    })
 
     it('returns the review itself on success', async () => {
-      const review = { id: 'review-1', rating: 5 };
-      reviewsService.findOne.mockResolvedValue({ review });
+      const review = { id: 'review-1', rating: 5 }
+      reviewsService.findOne.mockResolvedValue({ review })
 
-      const result = await controller.findOne(
-        makeReq({ params: { reviewId: 'review-1' } }).req,
-        res,
-      );
+      const result = await run(
+        controller.findOne,
+        makeCtx({ params: { reviewId: 'review-1' } }).ctx,
+        reply,
+      )
 
-      expect(asTagged(result)).toEqual({ type: 'ok', payload: review });
-    });
+      expect(reviewsService.findOne).toHaveBeenCalledWith('review-1')
+      expect(asTagged(result)).toEqual({ type: 'ok', payload: review })
+    })
 
-    it.todo(
-      'returns the cached review too (a cache hit answers { cachedReview }, so result.review is undefined today)',
-    );
-  });
-});
+    it('propagates service exceptions without replying', async () => {
+      reviewsService.findOne.mockRejectedValue(new Error('Review not found'))
+
+      expect(
+        run(controller.findOne, makeCtx({ params: { reviewId: 'review-1' } }).ctx, reply),
+      ).rejects.toThrow('Review not found')
+      expect(reply.OK).not.toHaveBeenCalled()
+    })
+  })
+})

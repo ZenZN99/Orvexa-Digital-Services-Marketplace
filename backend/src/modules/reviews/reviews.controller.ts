@@ -1,139 +1,94 @@
-import type { SpongHandler } from "riser-bob";
-import { getPagination } from "../../utilities/pagination";
-import type { ReviewsService } from "./reviews.service";
+import type { ContextHandler } from 'lykosjs'
+import { getPagination } from '../../utilities/pagination'
+import type { ReviewsService } from './reviews.service'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class ReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
 
-  readonly create: SpongHandler = async (spongReq, spongRes) => {
-    const clientId = spongReq.user!.id;
-    const { contractId } = spongReq.params;
+  readonly create: ContextHandler = async (ctx, reply) => {
+    const clientId = ctx.user!.id
+    const { contractId } = ctx.params
 
     if (!contractId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
-        message: "Contract ID is required",
-      });
+        message: 'Contract ID is required',
+      })
     }
 
-    const body = await spongReq.json<{
-      rating: number;
-      comment: string | null;
-    }>();
+    const body = await ctx.json<{
+      rating: number
+      comment: string | null
+    }>()
 
-    const result = await this.reviewsService.create(clientId, contractId, body);
+    const result = await this.reviewsService.create(clientId, contractId, body)
 
-    if ("error" in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongCreated({
+    return reply.Created({
       success: result.success,
       message: result.message,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findMe: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findMe: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const { page, limit, offset } = getPagination(ctx)
 
-    const result = await this.reviewsService.findMe(
-      userId,
-      page,
-      limit,
-      offset,
-    );
+    const result = await this.reviewsService.findMe(userId, page, limit, offset)
 
-    if ("error" in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
+    return reply.OK(result)
+  }
 
-    return spongRes.SpongOK(result);
-  };
-
-  readonly findByFreelancer: SpongHandler = async (spongReq, spongRes) => {
-    const { userId } = spongReq.params;
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findByFreelancer: ContextHandler = async (ctx, reply) => {
+    const { userId } = ctx.params
+    const { page, limit, offset } = getPagination(ctx)
 
     if (!userId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
-        message: "User ID is required",
-      });
+        message: 'User ID is required',
+      })
     }
 
-    const result = await this.reviewsService.findByFreelancer(
-      userId,
-      page,
-      limit,
-      offset,
-    );
+    const result = await this.reviewsService.findByFreelancer(userId, page, limit, offset)
 
-    if ("error" in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
+    return reply.OK(result)
+  }
 
-    return spongRes.SpongOK(result);
-  };
-
-  readonly findAllByService: SpongHandler = async (spongReq, spongRes) => {
-    const { serviceId } = spongReq.params;
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findAllByService: ContextHandler = async (ctx, reply) => {
+    const { serviceId } = ctx.params
+    const { page, limit, offset } = getPagination(ctx)
 
     if (!serviceId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
-        message: "Service ID is required",
-      });
+        message: 'Service ID is required',
+      })
     }
 
-    const result = await this.reviewsService.findAllByService(
-      serviceId,
-      page,
-      limit,
-      offset,
-    );
+    const result = await this.reviewsService.findAllByService(serviceId, page, limit, offset)
 
-    return spongRes.SpongOK(result);
-  };
+    return reply.OK(result)
+  }
 
-  readonly findOne: SpongHandler = async (spongReq, spongRes) => {
-    const { reviewId } = spongReq.params;
+  readonly findOne: ContextHandler = async (ctx, reply) => {
+    const { reviewId } = ctx.params
 
     if (!reviewId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
-        message: "Review ID is required",
-      });
+        message: 'Review ID is required',
+      })
     }
 
-    const result = await this.reviewsService.findOne(reviewId);
-
-    if ("error" in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
+    const result = await this.reviewsService.findOne(reviewId)
 
     // Return the review.
-    return spongRes.SpongOK(result.review);
-  };
+    return reply.OK(result.review)
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }
