@@ -1,8 +1,9 @@
-import type { SpongHandler } from "riser-bob";
-import type { CartSchema } from "./schemas/cart.schema";
-import { ServiceSchema } from "../services/schemas/service.schema";
-import type { CartItemSchema } from "./schemas/cart-item.schema";
-import { ServiceStatus } from "../services/schemas/enums/service.enum";
+import type { ContextHandler } from 'lykosjs'
+import type { CartSchema } from './schemas/cart.schema'
+import { ServiceSchema } from '../services/schemas/service.schema'
+import type { CartItemSchema } from './schemas/cart-item.schema'
+import { ServiceStatus } from '../services/schemas/enums/service.enum'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class CartsController {
   constructor(
@@ -11,72 +12,72 @@ export class CartsController {
     private readonly serviceSchema: typeof ServiceSchema,
   ) {}
 
-  readonly findMe: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user?.id;
+  readonly findMe: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
 
     let cart = await this.cartSchema.findOne({
       where: { userId },
       include: [
         {
-          association: "items",
+          association: 'items',
           include: [
             {
               model: ServiceSchema,
-              as: "service",
+              as: 'service',
             },
           ],
         },
       ],
-    });
+    })
 
     if (!cart) {
       cart = await this.cartSchema.create({
         userId,
-      });
+      })
 
       cart = await this.cartSchema.findOne({
         where: { id: cart.id },
         include: [
           {
-            association: "items",
+            association: 'items',
             include: [ServiceSchema],
           },
         ],
-      });
+      })
     }
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
       data: cart,
-    });
-  };
+    })
+  }
 
-  readonly addItem: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user?.id;
-    const { serviceId } = spongReq.params;
+  readonly addItem: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user?.id
+    const { serviceId } = ctx.params
 
     const service = await this.serviceSchema.findOne({
       where: {
         id: serviceId,
         status: ServiceStatus.PUBLISHED,
       },
-    });
+    })
 
     if (!service) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
-        message: "Service not found.",
-      });
+        message: 'Service not found.',
+      })
     }
 
     let cart = await this.cartSchema.findOne({
       where: { userId },
-    });
+    })
 
     if (!cart) {
       cart = await this.cartSchema.create({
         userId,
-      });
+      })
     }
 
     const existingItem = await this.cartItemSchema.findOne({
@@ -84,40 +85,40 @@ export class CartsController {
         cartId: cart.id,
         serviceId,
       },
-    });
+    })
 
     if (existingItem) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
-        message: "This service is already in your cart.",
-      });
+        message: 'This service is already in your cart.',
+      })
     }
 
     const cartItem = await this.cartItemSchema.create({
       cartId: cart.id,
       serviceId,
-    });
+    })
 
-    return spongRes.SpongCreated({
+    return reply.Created({
       success: true,
-      message: "Service added to cart successfully.",
+      message: 'Service added to cart successfully.',
       data: cartItem,
-    });
-  };
+    })
+  }
 
-  readonly removeItem: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user?.id;
-    const { serviceId } = spongReq.params;
+  readonly removeItem: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const { serviceId } = ctx.params
 
     const cart = await this.cartSchema.findOne({
       where: { userId },
-    });
+    })
 
     if (!cart) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
-        message: "Cart not found.",
-      });
+        message: 'Cart not found.',
+      })
     }
 
     const cartItem = await this.cartItemSchema.findOne({
@@ -125,46 +126,50 @@ export class CartsController {
         cartId: cart.id,
         serviceId,
       },
-    });
+    })
 
     if (!cartItem) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
-        message: "Cart item not found.",
-      });
+        message: 'Cart item not found.',
+      })
     }
 
-    await cartItem.destroy();
+    await cartItem.destroy()
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
-      message: "Service removed from cart successfully.",
-    });
-  };
+      message: 'Service removed from cart successfully.',
+    })
+  }
 
-  readonly clearCart: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user?.id;
+  readonly clearCart: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
 
     const cart = await this.cartSchema.findOne({
       where: { userId },
-    });
+    })
 
     if (!cart) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
-        message: "Cart not found.",
-      });
+        message: 'Cart not found.',
+      })
     }
 
     await this.cartItemSchema.destroy({
       where: {
         cartId: cart.id,
       },
-    });
+    })
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
-      message: "Cart cleared successfully.",
-    });
-  };
+      message: 'Cart cleared successfully.',
+    })
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }
