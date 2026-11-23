@@ -1,10 +1,7 @@
-import type { ValidationSchema } from 'riser-bob';
-import { UserVerificationStatus } from '../schemas/enums/user-verification.enum';
+import { defineSchema, Validator } from 'lykosjs'
+import { UserVerificationStatus } from '../schemas/enums/user-verification.enum'
 
-export const UpdateUserVerificationRule = {
-  status: [
-    'required',
-    `enum:${Object.values(UserVerificationStatus).join(',')}`,
-  ],
-  rejectionReason: ['nullable', 'string', 'maxLength:500'],
-} satisfies ValidationSchema;
+export const UpdateUserVerificationRule = defineSchema({
+  status: Validator.enum(UserVerificationStatus).required(),
+  rejectionReason: Validator.string(3, 500).nullable(),
+})

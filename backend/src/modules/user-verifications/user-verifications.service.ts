@@ -1,92 +1,94 @@
-import { UserVerificationSchema } from './schemas/user-verification.schema';
-import type { CloudinaryManager } from '../../config/cloudinary/cloudinary';
-import { UserVerificationStatus } from './schemas/enums/user-verification.enum';
-import { UserSchema } from '../users/schemas/user.schema';
-import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema';
-import { Validator } from 'riser-bob';
-import { UpdateUserVerificationRule } from './rules/update.rule';
-import type { NotificationsService } from '../notifications/notifications.service';
-import { UserRole } from '../users/schemas/enums/users.enum';
-import { NotificationType } from '../notifications/schemas/enums/notification.enum';
+import {
+  Validator,
+  BadRequestException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from 'lykosjs'
+import { UserVerificationSchema } from './schemas/user-verification.schema'
+import { UserVerificationStatus } from './schemas/enums/user-verification.enum'
+import { UserSchema } from '../users/schemas/user.schema'
+import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import { UpdateUserVerificationRule } from './rules/update.rule'
+import type { NotificationsService } from '../notifications/notifications.service'
+import { UserRole } from '../users/schemas/enums/users.enum'
+import { NotificationType } from '../notifications/schemas/enums/notification.enum'
+import cloudinary from '../../config/cloudinary/cloudinary'
 
 export class UserVerificationsService {
   constructor(
     private readonly userVerificationSchema: typeof UserVerificationSchema,
     private readonly userSchema: typeof UserSchema,
     private readonly notificationsService: NotificationsService,
-    private readonly cloudinaryManager: CloudinaryManager,
   ) {}
 
   async create(
     userId: string,
     formData: {
-      get(name: string): string | File | null;
+      get(name: string): string | File | null
     },
   ) {
     const existingVerification = await this.userVerificationSchema.findOne({
       where: {
         userId,
       },
-    });
+    })
 
     if (existingVerification) {
       if (existingVerification.status === UserVerificationStatus.PENDING) {
-        return {
-          error: true,
-          statusCode: 400,
+        throw new BadRequestException({
+          success: false,
           message: 'Your verification request is already pending review.',
-        } as const;
+        })
       }
 
       if (existingVerification.status === UserVerificationStatus.APPROVED) {
-        return {
-          error: true,
-          statusCode: 400,
+        throw new BadRequestException({
+          success: false,
           message: 'Your account has already been verified.',
-        } as const;
+        })
       }
 
-      await this.deleteImages(existingVerification);
+      await this.deleteImages(existingVerification)
     }
 
-    const profileImage = formData.get('profileImage');
-    const identityDocument = formData.get('identityDocument');
+    const profileImage = formData.get('profileImage')
+    const identityDocument = formData.get('identityDocument')
 
-    const uploadedProfileImage = await this.cloudinaryManager.upload(
+    const uploadedProfileImage = await cloudinary.images.uploadImage(
       profileImage as File,
       'verifications/profile',
-    );
+    )
 
-    const uploadedIdentityDocument = await this.cloudinaryManager.upload(
+    const uploadedIdentityDocument = await cloudinary.images.uploadImage(
       identityDocument as File,
       'verifications/identity',
-    );
+    )
 
     if (existingVerification) {
       existingVerification.profileImage = {
         url: uploadedProfileImage.url,
         publicId: uploadedProfileImage.publicId,
-      };
+      }
 
       existingVerification.identityDocument = {
         url: uploadedIdentityDocument.url,
         publicId: uploadedIdentityDocument.publicId,
-      };
+      }
 
-      existingVerification.status = UserVerificationStatus.PENDING;
+      existingVerification.status = UserVerificationStatus.PENDING
 
-      existingVerification.rejectionReason = null;
-      existingVerification.reviewedBy = null;
-      existingVerification.reviewedAt = null;
-      existingVerification.submittedAt = new Date();
+      existingVerification.rejectionReason = null
+      existingVerification.reviewedBy = null
+      existingVerification.reviewedAt = null
+      existingVerification.submittedAt = new Date()
 
-      await existingVerification.save();
+      await existingVerification.save()
 
       const admins = await this.userSchema.findAll({
         where: {
           role: UserRole.ADMIN,
         },
-      });
+      })
 
       for (const admin of admins) {
         await this.notificationsService.create({
@@ -96,13 +98,13 @@ export class UserVerificationsService {
           type: NotificationType.USER_VERIFICATION,
           message: 'A user has resubmitted an identity verification request.',
           link: '/admin',
-        });
+        })
       }
 
       return {
         type: 'resubmitted',
         data: existingVerification,
-      } as const;
+      } as const
     }
 
     const verification = await this.userVerificationSchema.create({
@@ -120,13 +122,13 @@ export class UserVerificationsService {
       status: UserVerificationStatus.PENDING,
 
       submittedAt: new Date(),
-    });
+    })
 
     const admins = await this.userSchema.findAll({
       where: {
         role: UserRole.ADMIN,
       },
-    });
+    })
 
     for (const admin of admins) {
       await this.notificationsService.create({
@@ -136,18 +138,18 @@ export class UserVerificationsService {
         type: NotificationType.USER_VERIFICATION,
         message: 'A new identity verification request has been submitted.',
         link: '/admin',
-      });
+      })
     }
 
     return {
       type: 'created',
       data: verification,
-    } as const;
+    } as const
   }
 
   async findPending(page = 1, limit = 10, offset = (page - 1) * limit) {
-    const { rows: verifications, count: total } =
-      await this.userVerificationSchema.findAndCountAll({
+    const { rows: verifications, count: total } = await this.userVerificationSchema.findAndCountAll(
+      {
         where: {
           status: UserVerificationStatus.PENDING,
         },
@@ -168,128 +170,117 @@ export class UserVerificationsService {
         order: [['submittedAt', 'ASC']],
         offset,
         limit,
-      });
+      },
+    )
 
     return {
       verifications,
       total,
       page,
       limit,
-    };
+    }
   }
 
   async tryAgain(userId: string) {
     const verification = await this.userVerificationSchema.findOne({
       where: { userId },
-    });
+    })
 
     if (!verification) {
-      return {
-        error: true,
-        statusCode: 404,
+      throw new NotFoundException({
+        success: false,
         message: 'No verification request was found for this user.',
-      } as const;
+      })
     }
 
     if (verification.status === UserVerificationStatus.PENDING) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Your verification request is already pending review.',
-      } as const;
+      })
     }
 
     if (verification.status === UserVerificationStatus.APPROVED) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Your account has already been verified.',
-      } as const;
+      })
     }
 
-    await this.deleteImages(verification);
+    await this.deleteImages(verification)
 
-    verification.profileImage = null;
-    verification.identityDocument = null;
-    verification.status = null;
-    verification.rejectionReason = null;
-    verification.reviewedBy = null;
-    verification.reviewedAt = null;
-    verification.submittedAt = null;
+    verification.profileImage = null
+    verification.identityDocument = null
+    verification.status = null
+    verification.rejectionReason = null
+    verification.reviewedBy = null
+    verification.reviewedAt = null
+    verification.submittedAt = null
 
-    await verification.save();
+    await verification.save()
 
     return {
       data: verification,
-    } as const;
+    } as const
   }
 
   async update(
     adminId: string,
     verificationId: string,
     body: {
-      status: UserVerificationStatus | null;
-      rejectionReason: string | null;
+      status: UserVerificationStatus | null
+      rejectionReason: string | null
     },
   ) {
-    const verification =
-      await this.userVerificationSchema.findByPk(verificationId);
+    const verification = await this.userVerificationSchema.findByPk(verificationId)
 
     if (!verification) {
-      return {
-        error: true,
-        statusCode: 404,
+      throw new NotFoundException({
+        success: false,
         message: 'No verification request was found for this user.',
-      } as const;
+      })
     }
 
     if (verification.status !== UserVerificationStatus.PENDING) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'This verification request is not pending review.',
-      } as const;
+      })
     }
 
-    const validation = Validator.validate(body, UpdateUserVerificationRule);
+    const validation = Validator.validate(body, UpdateUserVerificationRule)
 
     if (!validation.valid) {
-      return {
-        error: true,
-        statusCode: 422,
+      throw new UnprocessableEntityException({
+        success: false,
         message: 'Validation failed',
         errors: validation.errors,
-      } as const;
+      })
     }
 
-    const data = validation.data as UserVerificationSchema;
+    const data = validation.data as UserVerificationSchema
 
-    if (
-      data.status === UserVerificationStatus.REJECTED &&
-      !data.rejectionReason?.trim()
-    ) {
-      return {
-        error: true,
-        statusCode: 400,
-        message:
-          'A rejection reason is required when rejecting a verification request.',
-      } as const;
+    if (data.status === UserVerificationStatus.REJECTED && !data.rejectionReason?.trim()) {
+      throw new BadRequestException({
+        success: false,
+        message: 'A rejection reason is required when rejecting a verification request.',
+      })
     }
 
     if (data.status === UserVerificationStatus.APPROVED) {
       verification.rejectionReason =
-        'Congratulations! Your identity has been verified successfully.';
+        'Congratulations! Your identity has been verified successfully.'
     }
 
     if (data.status === UserVerificationStatus.REJECTED) {
-      verification.rejectionReason = data.rejectionReason!.trim();
+      verification.rejectionReason = data.rejectionReason!.trim()
     }
 
-    verification.status = data.status;
-    verification.reviewedBy = adminId as string;
-    verification.reviewedAt = new Date();
+    verification.status = data.status
+    verification.reviewedBy = adminId as string
+    verification.reviewedAt = new Date()
 
-    await verification.save();
+    await verification.save()
 
     await this.notificationsService.create({
       senderId: adminId,
@@ -304,20 +295,18 @@ export class UserVerificationsService {
           ? 'Your identity verification has been approved.'
           : 'Your identity verification has been rejected.',
       link: '/identity-verification',
-    });
+    })
 
-    return { data: verification } as const;
+    return { data: verification } as const
   }
 
   private async deleteImages(verification: UserVerificationSchema) {
     if (verification.profileImage?.publicId) {
-      await this.cloudinaryManager.destroy(verification.profileImage.publicId);
+      await cloudinary.images.destroyImage(verification.profileImage.publicId)
     }
 
     if (verification.identityDocument?.publicId) {
-      await this.cloudinaryManager.destroy(
-        verification.identityDocument.publicId,
-      );
+      await cloudinary.images.destroyImage(verification.identityDocument.publicId)
     }
   }
 }

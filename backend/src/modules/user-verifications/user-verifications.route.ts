@@ -1,13 +1,12 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { UserVerificationsController } from "./user-verifications.controller";
-import type { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import type { RolesMiddleware } from "../../config/middlewares/roles.middleware";
-import { ProtectedMiddleware } from "../../config/middlewares/protected.middleware";
+import type { AuthMiddleware, Lykos } from 'lykosjs'
+import { UserVerificationsController } from './user-verifications.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
 
 export class UserVerificationsRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: UserVerificationsController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -19,33 +18,16 @@ export class UserVerificationsRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
-    // Protected routes
+    this.app.group('/api/user-verifications', (auth) => {
+      auth.use(protectedMiddleware.auth())
 
-    this.bob.spongPost(
-      "/api/user-verifications",
-      this.controller.create,
-      protectedMiddleware.auth(),
-    );
+      auth.POST('/', this.controller.create)
+      auth.GET('/pending', this.controller.findPending)
+      auth.POST('/try-again', this.controller.tryAgain)
 
-    this.bob.spongGet(
-      "/api/user-verifications/pending",
-      this.controller.findPending,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongPost(
-      "/api/user-verifications/try-again",
-      this.controller.tryAgain,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongPatch(
-      "/api/user-verifications/:verificationId/status",
-      this.controller.update,
-      protectedMiddleware.auth(),
-      protectedMiddleware.admin(),
-    );
+      auth.PATCH('/:verificationId/status', this.controller.update, protectedMiddleware.admin())
+    })
   }
 }

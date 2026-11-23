@@ -1,129 +1,85 @@
-import { type SpongHandler } from 'riser-bob';
-import { UserVerificationStatus } from './schemas/enums/user-verification.enum';
-import { buildPagination, getPagination } from '../../utilities/pagination';
-import type { UserVerificationsService } from './user-verifications.service';
+import { UserVerificationStatus } from './schemas/enums/user-verification.enum'
+import { buildPagination, getPagination } from '../../utilities/pagination'
+import type { UserVerificationsService } from './user-verifications.service'
+import type { ContextHandler } from 'lykosjs'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class UserVerificationsController {
-  constructor(
-    private readonly userVerificationsService: UserVerificationsService,
-  ) {}
+  constructor(private readonly userVerificationsService: UserVerificationsService) {}
 
-  readonly create: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
+  readonly create: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
 
-    const formData = await spongReq.formData();
+    const formData = await ctx.formData()
 
-    const result = await this.userVerificationsService.create(userId, formData);
-
-    if ('error' in result) {
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
+    const result = await this.userVerificationsService.create(userId, formData)
 
     if (result.type === 'resubmitted') {
-      return spongRes.SpongOK({
+      return reply.OK({
         success: true,
         message: 'Verification request resubmitted successfully',
         data: result.data,
-      });
+      })
     }
 
-    return spongRes.SpongCreated({
+    return reply.Created({
       success: true,
       message: 'Verification request submitted successfully.',
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findPending: SpongHandler = async (spongReq, spongRes) => {
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findPending: ContextHandler = async (ctx, reply) => {
+    const { page, limit, offset } = getPagination(ctx)
 
-    const result = await this.userVerificationsService.findPending(
-      page,
-      limit,
-      offset,
-    );
+    const result = await this.userVerificationsService.findPending(page, limit, offset)
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
       data: {
         verifications: result.verifications,
         pagination: buildPagination(result.total, page, limit),
       },
-    });
-  };
+    })
+  }
 
-  readonly tryAgain: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
+  readonly tryAgain: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
 
-    const result = await this.userVerificationsService.tryAgain(userId);
+    const result = await this.userVerificationsService.tryAgain(userId)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly update: SpongHandler = async (spongReq, spongRes) => {
-    const adminId = spongReq.user!.id;
-    const { verificationId } = spongReq.params;
+  readonly update: ContextHandler = async (ctx, reply) => {
+    const adminId = ctx.user!.id
+    const { verificationId } = ctx.params
 
     if (!verificationId) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
         message: 'Verification ID is required',
-      });
+      })
     }
 
-    const body = await spongReq.json<{
-      status: UserVerificationStatus | null;
-      rejectionReason: string | null;
-    }>();
+    const body = await ctx.json<{
+      status: UserVerificationStatus | null
+      rejectionReason: string | null
+    }>()
 
-    const result = await this.userVerificationsService.update(
-      adminId,
-      verificationId,
-      body,
-    );
+    const result = await this.userVerificationsService.update(adminId, verificationId, body)
 
-    if ('error' in result) {
-      const response = {
-        success: false,
-        message: result.message,
-        ...('errors' in result ? { errors: result.errors } : {}),
-      };
-
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound(response);
-      }
-
-      if (result.statusCode === 422) {
-        return spongRes.SpongUnprocessableContent(response);
-      }
-
-      return spongRes.SpongBadRequest(response);
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
       message: 'Verification request reviewed successfully.',
       data: result.data,
-    });
-  };
+    })
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }
