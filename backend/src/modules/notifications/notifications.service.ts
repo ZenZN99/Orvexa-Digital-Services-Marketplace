@@ -1,11 +1,9 @@
-import type { NotificationGateway } from '../../config/gateways/notification.gateway';
-import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema';
-import {
-  UserSchema,
-  type AuthenticationUser,
-} from '../users/schemas/user.schema';
-import type { NotificationType } from './schemas/enums/notification.enum';
-import type { NotificationSchema } from './schemas/notification.schema';
+import { NotFoundException } from 'lykosjs'
+import type { NotificationGateway } from '../../config/gateways/notification.gateway'
+import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import { UserSchema, type AuthenticationUser } from '../users/schemas/user.schema'
+import type { NotificationType } from './schemas/enums/notification.enum'
+import type { NotificationSchema } from './schemas/notification.schema'
 
 export class NotificationsService {
   constructor(
@@ -14,14 +12,14 @@ export class NotificationsService {
   ) {}
 
   async create(data: {
-    senderId: string;
-    receiverId: string;
-    targetId?: string | null;
-    type: NotificationType;
-    message: string;
-    link?: string | null;
+    senderId: string
+    receiverId: string
+    targetId?: string | null
+    type: NotificationType
+    message: string
+    link?: string | null
   }) {
-    if (data.receiverId === data.senderId) return;
+    if (data.receiverId === data.senderId) return
 
     const created = await this.notificationSchema.create({
       senderId: data.senderId,
@@ -31,7 +29,7 @@ export class NotificationsService {
       message: data.message,
       isRead: false,
       link: data.link ?? null,
-    });
+    })
 
     const notification = await this.notificationSchema.findByPk(created.id, {
       include: [
@@ -48,15 +46,15 @@ export class NotificationsService {
           ],
         },
       ],
-    });
+    })
 
-    this.notificationGateway.sendNotification(notification!.toJSON());
+    this.notificationGateway.sendNotification(notification!.toJSON())
 
     return {
       success: true,
       message: 'Notification created successfully',
       data: notification,
-    } as const;
+    } as const
   }
 
   async findMe(currentUser: AuthenticationUser) {
@@ -79,12 +77,12 @@ export class NotificationsService {
         },
       ],
       order: [['createdAt', 'DESC']],
-    });
+    })
 
     return {
       success: true,
       data: notifications,
-    } as const;
+    } as const
   }
 
   async markAsRead(currentUser: AuthenticationUser, notificationId: string) {
@@ -93,25 +91,25 @@ export class NotificationsService {
         id: notificationId,
         receiverId: currentUser!.id,
       },
-    });
+    })
 
     if (!notification) {
-      return {
-        error: true,
+      throw new NotFoundException({
+        success: false,
         message: 'Notification not found',
-      } as const;
+      })
     }
 
     if (!notification.isRead) {
-      notification.isRead = true;
-      await notification.save();
+      notification.isRead = true
+      await notification.save()
     }
 
     return {
       success: true,
       message: 'Notification marked as read successfully',
       data: notification,
-    } as const;
+    } as const
   }
 
   async markAllAsRead(currentUser: AuthenticationUser) {
@@ -123,12 +121,12 @@ export class NotificationsService {
           isRead: false,
         },
       },
-    );
+    )
 
     return {
       success: true,
       message: 'All notifications marked as read successfully',
-    } as const;
+    } as const
   }
 
   async delete(currentUser: AuthenticationUser, notificationId: string) {
@@ -137,20 +135,20 @@ export class NotificationsService {
         id: notificationId,
         receiverId: currentUser.id,
       },
-    });
+    })
 
     if (!notification) {
-      return {
-        error: true,
+      throw new NotFoundException({
+        success: false,
         message: 'Notification not found',
-      } as const;
+      })
     }
 
-    await notification.destroy();
+    await notification.destroy()
 
     return {
       success: true,
       message: 'Notification deleted successfully',
-    } as const;
+    } as const
   }
 }
