@@ -1,5 +1,5 @@
-import type { ValidationSchema } from 'riser-bob';
+import { defineSchema, Validator } from 'lykosjs'
 
-export const UpdateUserProfileRule = {
-  bio: ['nullable', 'string', 'minLength:3', 'maxLength:254'],
-} satisfies ValidationSchema;
+export const UpdateUserProfileRule = defineSchema({
+  bio: Validator.string(3, 254).nullable(),
+})
