@@ -1,139 +1,87 @@
-import type { SpongHandler } from 'riser-bob';
-import { getPagination } from '../../utilities/pagination';
-import type { MessagesService } from './messages.service';
-import type { AuthenticationUser } from '../users/schemas/user.schema';
+import type { ContextHandler } from 'lykosjs'
+import { getPagination } from '../../utilities/pagination'
+import type { MessagesService } from './messages.service'
+import type { AuthenticationUser } from '../users/schemas/user.schema'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class MessagesController {
   constructor(private readonly messagesService: MessagesService) {}
 
-  readonly create: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
-    const { contractId } = spongReq.params;
+  readonly create: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const { contractId } = ctx.params
 
     if (!contractId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Contract ID is required',
-      });
+      })
     }
 
-    const formData = await spongReq.formData();
+    const formData = await ctx.formData()
 
-    const result = await this.messagesService.create(
-      userId,
-      contractId,
-      formData,
-    );
+    const result = await this.messagesService.create(userId, contractId, formData)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      if (result.statusCode === 422) {
-        return spongRes.SpongUnprocessableContent({
-          success: false,
-          message: result.message,
-          errors: result.errors,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongCreated({
+    return reply.Created({
       success: result.success,
       message: result.message,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly findAll: SpongHandler = async (spongReq, spongRes) => {
-    const { page, limit, offset } = getPagination(spongReq);
+  readonly findAll: ContextHandler = async (ctx, reply) => {
+    const { page, limit, offset } = getPagination(ctx)
 
-    const result = await this.messagesService.findAll(page, limit, offset);
+    const result = await this.messagesService.findAll(page, limit, offset)
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: {
         messages: result.data,
         pagination: result.pagination,
       },
-    });
-  };
+    })
+  }
 
-  readonly findMe: SpongHandler = async (spongReq, spongRes) => {
-    const userId = spongReq.user!.id;
-    const { contractId } = spongReq.params;
+  readonly findMe: ContextHandler = async (ctx, reply) => {
+    const userId = ctx.user!.id
+    const { contractId } = ctx.params
 
     if (!contractId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Contract ID is required',
-      });
+      })
     }
 
-    const result = await this.messagesService.findMe(userId, contractId);
+    const result = await this.messagesService.findMe(userId, contractId)
 
-    if ('error' in result) {
-      return spongRes.SpongNotFound({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly delete: SpongHandler = async (spongReq, spongRes) => {
-    const currentUser = spongReq.user!;
-    const { messageId } = spongReq.params;
+  readonly delete: ContextHandler = async (ctx, reply) => {
+    const currentUser = ctx.user!
+    const { messageId } = ctx.params
 
     if (!messageId) {
-      return spongRes.SpongBadRequest({
+      return reply.BadRequest({
         success: false,
         message: 'Message ID is required',
-      });
+      })
     }
 
-    const result = await this.messagesService.delete(
-      currentUser as AuthenticationUser,
-      messageId,
-    );
+    const result = await this.messagesService.delete(currentUser as AuthenticationUser, messageId)
 
-    if ('error' in result) {
-      if (result.statusCode === 404) {
-        return spongRes.SpongNotFound({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      if (result.statusCode === 403) {
-        return spongRes.SpongForbidden({
-          success: false,
-          message: result.message,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
-        success: false,
-        message: result.message,
-      });
-    }
-
-    return spongRes.SpongOK({
+    return reply.OK({
       success: result.success,
       message: result.message,
-    });
-  };
+    })
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }

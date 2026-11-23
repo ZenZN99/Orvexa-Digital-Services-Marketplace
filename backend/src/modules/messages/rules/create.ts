@@ -1,5 +1,5 @@
-import type { ValidationSchema } from "riser-bob";
+import { defineSchema, Validator } from 'lykosjs'
 
-export const CreateMessageRule = {
-  content: ["nullable", "string", "minLength:1", "maxLength:5000"],
-} satisfies ValidationSchema;
+export const CreateMessageRule = defineSchema({
+  content: Validator.string(1, 5000).trim().nullable(),
+})

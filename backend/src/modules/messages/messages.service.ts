@@ -1,27 +1,29 @@
-import { Validator } from 'riser-bob';
-import type { CloudinaryManager } from '../../config/cloudinary/cloudinary';
-import { ContractSchema } from '../contracts/schemas/contract.schema';
-import { CreateMessageRule } from './rules/create';
-import type { MessageSchema } from './schemas/message.schema';
-import { ContractStatus } from '../contracts/schemas/enums/contract.enum';
-import { FreelancerSchema } from '../freelancers/schemas/freelancer.schema';
-import { Op } from 'sequelize';
-import { buildPagination } from '../../utilities/pagination';
-import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema';
+import { ContractSchema } from '../contracts/schemas/contract.schema'
+import { CreateMessageRule } from './rules/create'
+import type { MessageSchema } from './schemas/message.schema'
+import { ContractStatus } from '../contracts/schemas/enums/contract.enum'
+import { FreelancerSchema } from '../freelancers/schemas/freelancer.schema'
+import { Op } from 'sequelize'
+import { buildPagination } from '../../utilities/pagination'
+import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import { UserSchema, type AuthenticationUser } from '../users/schemas/user.schema'
+import { UserRole } from '../users/schemas/enums/users.enum'
+import type { MessageGateway } from '../../config/gateways/message.gateway'
+import { NotificationType } from '../notifications/schemas/enums/notification.enum'
+import type { NotificationsService } from '../notifications/notifications.service'
 import {
-  UserSchema,
-  type AuthenticationUser,
-} from '../users/schemas/user.schema';
-import { UserRole } from '../users/schemas/enums/users.enum';
-import type { MessageGateway } from '../../config/gateways/message.gateway';
-import { NotificationType } from '../notifications/schemas/enums/notification.enum';
-import type { NotificationsService } from '../notifications/notifications.service';
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+  Validator,
+} from 'lykosjs'
+import cloudinary from '../../config/cloudinary/cloudinary'
 
 export class MessagesService {
   constructor(
     private readonly messageSchema: typeof MessageSchema,
     private readonly contractSchema: typeof ContractSchema,
-    private readonly cloudinaryManager: CloudinaryManager,
     private readonly notificationsService: NotificationsService,
     private readonly messageGateway: MessageGateway,
   ) {}
@@ -30,8 +32,8 @@ export class MessagesService {
     userId: string,
     contractId: string,
     formData: {
-      get(name: string): string | File | null;
-      getAll(name: string): (string | File)[];
+      get(name: string): string | File | null
+      getAll(name: string): (string | File)[]
     },
   ) {
     const contract = await this.contractSchema.findOne({
@@ -46,112 +48,96 @@ export class MessagesService {
           attributes: ['id', 'userId'],
         },
       ],
-    });
+    })
 
     if (!contract) {
-      return {
-        error: true,
-        statusCode: 404,
-        message: 'Contract not found.',
-      } as const;
+      throw new NotFoundException({
+        success: false,
+        message: 'Contract not found',
+      })
     }
 
     if (contract.status !== ContractStatus.IN_PROGRESS) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Cannot send messages in a closed contract.',
-      } as const;
+      })
     }
 
-    const contentValue = formData.get('content');
-    const content = typeof contentValue === 'string' ? contentValue : null;
+    const contentValue = formData.get('content')
+    const content = typeof contentValue === 'string' ? contentValue : null
 
-    const validation = Validator.validate(
-      { content: content?.trim() || null },
-      CreateMessageRule,
-    );
+    const validation = Validator.validate({ content: content?.trim() || null }, CreateMessageRule)
 
     if (!validation.valid) {
-      return {
-        error: true,
-        statusCode: 422,
+      throw new UnprocessableEntityException({
+        success: false,
         message: 'Validation failed.',
         errors: validation.errors,
-      } as const;
+      })
     }
 
-    const MAX_FILES = 5;
-    const MAX_FILE_SIZE = 5 * 1024 * 1024;
+    const MAX_FILES = 5
+    const MAX_FILE_SIZE = 5 * 1024 * 1024
 
     const imageFiles = formData
       .getAll('images')
-      .filter((value) => value instanceof File && value.size > 0) as File[];
+      .filter((value) => value instanceof File && value.size > 0) as File[]
 
     if (imageFiles.length > MAX_FILES) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: `You can upload a maximum of ${MAX_FILES} images.`,
-      } as const;
+      })
     }
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
 
     for (const image of imageFiles) {
       if (image.size > MAX_FILE_SIZE) {
-        return {
-          error: true,
-          statusCode: 400,
+        throw new BadRequestException({
+          success: false,
           message: 'Each image must be 5 MB or smaller.',
-        } as const;
+        })
       }
 
       if (!allowedTypes.includes(image.type)) {
-        return {
-          error: true,
-          statusCode: 400,
+        throw new BadRequestException({
+          success: false,
           message: 'Only JPEG, PNG, and WebP images are allowed.',
-        } as const;
+        })
       }
     }
 
     if (!content && imageFiles.length === 0) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'A message must contain text or at least one image.',
-      } as const;
+      })
     }
 
     const uploadedImages: {
-      url: string;
-      publicId: string;
-    }[] = [];
+      url: string
+      publicId: string
+    }[] = []
 
     for (const image of imageFiles) {
-      const uploadedImage = await this.cloudinaryManager.upload(
-        image,
-        'messages',
-      );
+      const uploadedImage = await cloudinary.images.uploadImage(image, 'messages')
 
       uploadedImages.push({
         url: uploadedImage.url,
         publicId: uploadedImage.publicId,
-      });
+      })
     }
 
-    const receiverId =
-      contract.clientId === userId
-        ? contract.freelancer.userId
-        : contract.clientId;
+    const receiverId = contract.clientId === userId ? contract.freelancer.userId : contract.clientId
 
     const message = await this.messageSchema.create({
       contractId,
       senderId: userId,
       content: content || null,
       images: uploadedImages,
-    });
+    })
 
     await this.notificationsService.create({
       senderId: userId,
@@ -160,89 +146,82 @@ export class MessagesService {
       type: NotificationType.CONTRACT_MESSAGE,
       message: 'You have a new message.',
       link: `/contract/${contractId}`,
-    });
+    })
 
     this.messageGateway.sendMessage({
       receiverId,
       message,
-    });
+    })
 
     return {
       success: true,
       message: 'Message created successfully.',
       data: message,
-    } as const;
+    } as const
   }
 
   async findAll(page = 1, limit = 10, offset = (page - 1) * limit) {
-    const { rows: messages, count: total } =
-      await this.messageSchema.findAndCountAll({
-        include: [
-          {
-            model: UserSchema,
-            as: 'sender',
-            attributes: ['id', 'firstName', 'lastName', 'email', 'role'],
-            include: [
-              {
-                model: UserProfileSchema,
-                as: 'profile',
-                attributes: ['avatar'],
-              },
-            ],
-          },
-          {
-            model: ContractSchema,
-            attributes: ['id', 'orderId', 'clientId', 'freelancerId', 'status'],
-            include: [
-              {
-                model: UserProfileSchema,
-                as: 'client',
-                attributes: ['id', 'firstName', 'lastName', 'email', 'role'],
-                include: [
-                  {
-                    model: UserProfileSchema,
-                    as: 'profile',
-                    attributes: ['avatar'],
-                  },
-                ],
-              },
-              {
-                model: FreelancerSchema,
-                attributes: ['id', 'userId'],
-                include: [
-                  {
-                    model: UserProfileSchema,
-                    as: 'user',
-                    attributes: [
-                      'id',
-                      'firstName',
-                      'lastName',
-                      'email',
-                      'role',
-                    ],
-                    include: [
-                      {
-                        model: UserProfileSchema,
-                        as: 'profile',
-                        attributes: ['avatar'],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        order: [['createdAt', 'DESC']],
-        limit,
-        offset,
-      });
+    const { rows: messages, count: total } = await this.messageSchema.findAndCountAll({
+      include: [
+        {
+          model: UserSchema,
+          as: 'sender',
+          attributes: ['id', 'firstName', 'lastName', 'email', 'role'],
+          include: [
+            {
+              model: UserProfileSchema,
+              as: 'profile',
+              attributes: ['avatar'],
+            },
+          ],
+        },
+        {
+          model: ContractSchema,
+          attributes: ['id', 'orderId', 'clientId', 'freelancerId', 'status'],
+          include: [
+            {
+              model: UserProfileSchema,
+              as: 'client',
+              attributes: ['id', 'firstName', 'lastName', 'email', 'role'],
+              include: [
+                {
+                  model: UserProfileSchema,
+                  as: 'profile',
+                  attributes: ['avatar'],
+                },
+              ],
+            },
+            {
+              model: FreelancerSchema,
+              attributes: ['id', 'userId'],
+              include: [
+                {
+                  model: UserProfileSchema,
+                  as: 'user',
+                  attributes: ['id', 'firstName', 'lastName', 'email', 'role'],
+                  include: [
+                    {
+                      model: UserProfileSchema,
+                      as: 'profile',
+                      attributes: ['avatar'],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+      limit,
+      offset,
+    })
 
     return {
       success: true,
       data: messages,
       pagination: buildPagination(page, total, limit),
-    } as const;
+    } as const
   }
 
   async findMe(userId: string, contractId: string) {
@@ -258,13 +237,13 @@ export class MessagesService {
           attributes: ['id', 'userId'],
         },
       ],
-    });
+    })
 
     if (!contract) {
-      return {
-        error: true,
+      throw new NotFoundException({
+        success: false,
         message: 'Contract not found',
-      } as const;
+      })
     }
 
     const messagesContract = await this.messageSchema.findAll({
@@ -286,12 +265,12 @@ export class MessagesService {
         },
       ],
       order: [['createdAt', 'ASC']],
-    });
+    })
 
     return {
       success: true,
       data: messagesContract,
-    } as const;
+    } as const
   }
 
   async delete(currentUser: AuthenticationUser, messageId: string) {
@@ -318,56 +297,52 @@ export class MessagesService {
           attributes: ['id'],
         },
       ],
-    });
+    })
 
     if (!message) {
-      return {
-        error: true,
-        statusCode: 404,
+      throw new NotFoundException({
+        success: false,
         message: 'Message not found',
-      } as const;
+      })
     }
 
     if (currentUser?.role !== UserRole.ADMIN) {
-      const isOwner = message.sender.id === currentUser?.id;
+      const isOwner = message.sender.id === currentUser?.id
 
       if (!isOwner) {
-        return {
-          error: true,
-          statusCode: 403,
+        throw new ForbiddenException({
+          success: false,
           message: 'You are not allowed to perform this action',
-        } as const;
+        })
       }
 
       if (message.contract.status !== ContractStatus.IN_PROGRESS) {
-        return {
-          error: true,
-          statusCode: 400,
-          message:
-            'Messages can only be managed while the contract is in progress',
-        } as const;
+        throw new BadRequestException({
+          success: false,
+          message: 'Messages can only be managed while the contract is in progress',
+        })
       }
     }
 
     const receiverId =
       message.contract.clientId === message.sender.id
         ? message.contract.freelancer.userId
-        : message.contract.clientId;
+        : message.contract.clientId
 
     for (const image of message.images) {
-      await this.cloudinaryManager.destroy(image.publicId);
+      await cloudinary.images.destroyImage(image.publicId)
     }
 
-    await message.destroy();
+    await message.destroy()
 
     this.messageGateway.sendMessageDeleted({
       receiverId,
       messageId: message.id,
-    });
+    })
 
     return {
       success: true,
       message: 'Message deleted successfully',
-    } as const;
+    } as const
   }
 }
