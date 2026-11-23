@@ -1,44 +1,27 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { AuthController } from "./auth.controller";
-import { AuthRouter } from "./auth.route";
-import { UserSchema } from "../users/schemas/user.schema";
-import { TokenManager } from "../../config/token/token";
-import { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import { UserProfileSchema } from "../user-profiles/schemas/user-profile.schema";
-import { FreelancerSchema } from "../freelancers/schemas/freelancer.schema";
-import { UserVerificationSchema } from "../user-verifications/schemas/user-verification.schema";
-import { verifyUser } from "../../config/token/verify-user";
-import { AuthService } from "./auth.service";
+import { bind, value, defineAuth, DIModule, Lykos, AuthMiddleware } from 'lykosjs'
+import { AuthController } from './auth.controller'
+import { AuthRouter } from './auth.route'
+import { AuthService } from './auth.service'
+import { UserSchema } from '../users/schemas/user.schema'
+import { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import { FreelancerSchema } from '../freelancers/schemas/freelancer.schema'
+import { UserVerificationSchema } from '../user-verifications/schemas/user-verification.schema'
+import { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
 
-export class AuthModule {
-  register(bob: RiserBob): void {
-    const tokenManager = new TokenManager();
-
-    const service = new AuthService(
-      UserSchema,
-      UserProfileSchema,
-      FreelancerSchema,
-      UserVerificationSchema,
-      tokenManager,
-    );
-
-    const controller = new AuthController(service);
-
-    const authMiddleware = new AuthMiddleware(verifyUser, {
-      mode: "cookie",
-      cookieName: "token",
-    });
-
-    const userActiveMiddleware = new UserActiveMiddleware();
-
-    const router = new AuthRouter(
-      bob,
-      controller,
-      authMiddleware,
-      userActiveMiddleware,
-    );
-
-    router.register();
-  }
+export class AuthModule extends DIModule {
+  override providers = [
+    value(UserSchema),
+    value(UserProfileSchema),
+    value(FreelancerSchema),
+    value(UserVerificationSchema),
+    bind(AuthService, UserSchema, UserProfileSchema, FreelancerSchema, UserVerificationSchema),
+    UserActiveMiddleware,
+  ]
+  override controllers = [bind(AuthController, AuthService)]
+  override routers = [bind(AuthRouter, Lykos, AuthController, AuthMiddleware, UserActiveMiddleware)]
+  override auth = defineAuth({
+    verifier: AuthController,
+    mode: 'cookie',
+    cookieName: 'token',
+  })
 }

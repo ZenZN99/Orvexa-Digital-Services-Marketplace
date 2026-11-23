@@ -1,80 +1,49 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  mock,
-  type Mock,
-} from 'bun:test';
-import type { SpongHandler, SpongRequest } from 'riser-bob';
-import { UserRole } from '../../users/schemas/enums/users.enum';
-import type { AuthenticationUser } from '../../users/schemas/user.schema';
-import type { AuthService } from '../auth.service';
-import { AuthController } from '../auth.controller';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn, type Mock } from 'bun:test'
+import { Validator, type ContextHandler } from 'lykosjs'
+import { UserRole } from '../../users/schemas/enums/users.enum'
+import type { AuthenticationUser } from '../../users/schemas/user.schema'
+import type { AuthService, LoginBody, RegisterBody } from '../auth.service'
+import { AuthController } from '../auth.controller'
+import { RegisterRule } from '../rules/register.rule'
+import { LoginRule } from '../rules/login.rule'
 
 // ───────────────────────── types ─────────────────────────
 
-type RegisterBody = {
-  firstName: string;
-  lastName: string;
-  email: string;
-  password: string;
-  role: UserRole;
-};
+type HandlerCtx = Parameters<ContextHandler>[0]
+type HandlerReply = Parameters<ContextHandler>[1]
 
-type LoginBody = {
-  email: string;
-  password: string;
-};
-
-type ServiceResult = {
-  success: boolean;
-  message: string;
-  data?: unknown;
-};
-
-type ErrorResult = {
-  error: true;
-  statusCode?: number;
-  message: string;
-  errors?: unknown;
-};
-
-interface FakeSpongRequest {
-  json: Mock<() => Promise<unknown>>;
-  user?: AuthenticationUser;
+interface FakeCtx {
+  json: Mock<() => Promise<unknown>>
+  user?: AuthenticationUser
 }
 
-interface FakeSpongResponse {
-  SpongOK: Mock<(body: unknown) => unknown>;
-  SpongBadRequest: Mock<(body: unknown) => unknown>;
-  SpongUnprocessableContent: Mock<(body: unknown) => unknown>;
-  SpongUnauthorized: Mock<(body: unknown) => unknown>;
+interface FakeReply {
+  OK: Mock<(body: unknown) => unknown>
+  UnprocessableContent: Mock<(body: unknown) => unknown>
 }
 
 interface FakeAuthService {
-  register: Mock<(body: RegisterBody, req: SpongRequest) => Promise<unknown>>;
-  login: Mock<(body: LoginBody, req: SpongRequest) => Promise<unknown>>;
-  logout: Mock<(req: SpongRequest) => Promise<unknown>>;
-  me: Mock<(user: AuthenticationUser) => Promise<ServiceResult>>;
-  refreshToken: Mock<(req: SpongRequest) => Promise<unknown>>;
+  register: Mock<(body: unknown, ctx: unknown) => Promise<unknown>>
+  login: Mock<(body: unknown, ctx: unknown) => Promise<unknown>>
+  logout: Mock<(ctx: unknown) => Promise<unknown>>
+  me: Mock<(user: AuthenticationUser) => Promise<{ success: boolean; data?: unknown }>>
+  refreshToken: Mock<(ctx: unknown) => Promise<unknown>>
 }
 
-// ───────────────────────── helpers ─────────────────────────
+// ───────────────────────── fixtures ─────────────────────────
 
-const registerBody: RegisterBody = {
+const registerBody = {
   firstName: 'Zen',
   lastName: 'Allaham',
   email: 'zen@example.com',
   password: 'Password123!',
   role: UserRole.FREELANCER,
-};
+} as unknown as RegisterBody
 
-const loginBody: LoginBody = {
+const loginBody = {
   email: 'zen@example.com',
   password: 'Password123!',
-};
+} as unknown as LoginBody
 
 const currentUser = {
   id: 1,
@@ -83,319 +52,229 @@ const currentUser = {
   email: 'zen@example.com',
   role: UserRole.FREELANCER,
   isActive: true,
-} as unknown as AuthenticationUser;
+} as unknown as AuthenticationUser
 
-const successResult: ServiceResult = {
+const serviceResult = {
   success: true,
   message: 'Operation successful',
   data: { id: 1, email: 'zen@example.com' },
-};
+}
 
-const makeRequest = (): FakeSpongRequest => ({
-  json: mock(async (): Promise<unknown> => registerBody),
+const makeCtx = (): FakeCtx => ({
+  json: mock(async (): Promise<unknown> => ({})),
   user: currentUser,
-});
+})
 
-const makeResponse = (): FakeSpongResponse => ({
-  SpongOK: mock((body: unknown) => ({
-    status: 200,
-    body,
-  })),
-  SpongBadRequest: mock((body: unknown) => ({
-    status: 400,
-    body,
-  })),
-  SpongUnprocessableContent: mock((body: unknown) => ({
-    status: 422,
-    body,
-  })),
-  SpongUnauthorized: mock((body: unknown) => ({
-    status: 401,
-    body,
-  })),
-});
+const makeReply = (): FakeReply => ({
+  OK: mock((body: unknown) => ({ status: 200, body })),
+  UnprocessableContent: mock((body: unknown) => ({ status: 422, body })),
+})
+
+const run = (handler: ContextHandler, ctx: FakeCtx, reply: FakeReply) =>
+  handler(ctx as unknown as HandlerCtx, reply as unknown as HandlerReply)
 
 // ───────────────────────── tests ─────────────────────────
 
 describe('AuthController', () => {
-  let controller: AuthController;
-  let authService: FakeAuthService;
-  let spongReq: FakeSpongRequest;
-  let spongRes: FakeSpongResponse;
+  let controller: AuthController
+  let authService: FakeAuthService
+  let ctx: FakeCtx
+  let reply: FakeReply
+  let validateSpy: Mock<(...args: unknown[]) => unknown>
 
   beforeEach(() => {
     authService = {
-      register: mock(async () => successResult),
-      login: mock(async () => successResult),
-      logout: mock(async () => successResult),
-      me: mock(async () => successResult),
-      refreshToken: mock(async () => successResult),
-    };
+      register: mock(async () => serviceResult),
+      login: mock(async () => serviceResult),
+      logout: mock(async () => serviceResult),
+      me: mock(async () => serviceResult),
+      refreshToken: mock(async () => serviceResult),
+    }
 
-    spongReq = makeRequest();
-    spongRes = makeResponse();
+    ctx = makeCtx()
+    reply = makeReply()
 
-    controller = new AuthController(authService as unknown as AuthService);
-  });
+    validateSpy = spyOn(Validator, 'validate') as unknown as Mock<(...args: unknown[]) => unknown>
+
+    controller = new AuthController(authService as unknown as AuthService)
+  })
 
   afterEach(() => {
-    mock.restore();
-  });
+    mock.restore()
+  })
 
   // ───────────────────────── register ─────────────────────────
 
   describe('register', () => {
-    it('reads the request body and returns the service result', async () => {
-      spongReq.json.mockResolvedValue(registerBody);
+    it('validates the body and passes validation.data to the service', async () => {
+      const validatedData = { ...registerBody, email: 'zen@example.com' }
 
-      const result = await controller.register(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      ctx.json.mockResolvedValue(registerBody)
+      validateSpy.mockReturnValue({ valid: true, data: validatedData })
 
-      expect(spongReq.json).toHaveBeenCalledTimes(1);
-      expect(authService.register).toHaveBeenCalledWith(registerBody, spongReq);
-      expect(result as unknown).toEqual({
-        success: true,
-        message: 'Operation successful',
-        data: { id: 1, email: 'zen@example.com' },
-      });
-      expect(spongRes.SpongBadRequest).not.toHaveBeenCalled();
-      expect(spongRes.SpongUnprocessableContent).not.toHaveBeenCalled();
-    });
+      const result = await run(controller.register, ctx, reply)
 
-    it('returns 422 when validation fails', async () => {
-      const errors = { email: ['Invalid email'] };
+      expect(ctx.json).toHaveBeenCalledTimes(1)
+      expect(validateSpy).toHaveBeenCalledWith({ ...registerBody }, RegisterRule)
+      expect(authService.register).toHaveBeenCalledTimes(1)
+      expect(authService.register).toHaveBeenCalledWith(validatedData, ctx)
+      expect(result as unknown).toEqual(serviceResult)
+      expect(reply.UnprocessableContent).not.toHaveBeenCalled()
+    })
 
-      authService.register.mockResolvedValue({
-        error: true,
-        statusCode: 422,
-        message: 'Validation failed',
-        errors,
-      } satisfies ErrorResult);
+    it('returns 422 and does not call the service when validation fails', async () => {
+      const errors = { email: ['Invalid email'] }
 
-      const result = await controller.register(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      ctx.json.mockResolvedValue({ email: 'bad' })
+      validateSpy.mockReturnValue({ valid: false, errors })
 
-      expect(spongRes.SpongUnprocessableContent).toHaveBeenCalledWith({
+      const result = await run(controller.register, ctx, reply)
+
+      expect(reply.UnprocessableContent).toHaveBeenCalledWith({
         success: false,
         message: 'Validation failed',
         errors,
-      });
-
+      })
       expect(result as unknown).toEqual({
         status: 422,
-        body: {
-          success: false,
-          message: 'Validation failed',
-          errors,
-        },
-      });
-    });
+        body: { success: false, message: 'Validation failed', errors },
+      })
+      expect(authService.register).not.toHaveBeenCalled()
+    })
 
-    it('returns 400 when registration fails', async () => {
-      authService.register.mockResolvedValue({
-        error: true,
-        statusCode: 400,
-        message: 'Unable to complete registration',
-      } satisfies ErrorResult);
+    it('returns whatever the service returns, including error results', async () => {
+      const errorResult = { error: true, statusCode: 400, message: 'Email already exists' }
 
-      const result = await controller.register(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      ctx.json.mockResolvedValue(registerBody)
+      validateSpy.mockReturnValue({ valid: true, data: registerBody })
+      authService.register.mockResolvedValue(errorResult)
 
-      expect(spongRes.SpongBadRequest).toHaveBeenCalledWith({
-        success: false,
-        message: 'Unable to complete registration',
-      });
+      const result = await run(controller.register, ctx, reply)
 
-      expect(result as unknown).toEqual({
-        status: 400,
-        body: {
-          success: false,
-          message: 'Unable to complete registration',
-        },
-      });
-    });
-  });
+      expect(result as unknown).toEqual(errorResult)
+    })
+
+    it('propagates service exceptions', async () => {
+      ctx.json.mockResolvedValue(registerBody)
+      validateSpy.mockReturnValue({ valid: true, data: registerBody })
+      authService.register.mockRejectedValue(new Error('boom'))
+
+      expect(run(controller.register, ctx, reply)).rejects.toThrow('boom')
+    })
+  })
 
   // ───────────────────────── login ─────────────────────────
 
   describe('login', () => {
-    it('reads the request body and returns the service result', async () => {
-      spongReq.json.mockResolvedValue(loginBody);
+    it('validates the body and passes the original body to the service', async () => {
+      ctx.json.mockResolvedValue(loginBody)
+      validateSpy.mockReturnValue({ valid: true, data: { transformed: true } })
 
-      const result = await controller.login(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      const result = await run(controller.login, ctx, reply)
 
-      expect(spongReq.json).toHaveBeenCalledTimes(1);
-      expect(authService.login).toHaveBeenCalledWith(loginBody, spongReq);
-      expect(result as unknown).toEqual({
-        success: true,
-        message: 'Operation successful',
-        data: { id: 1, email: 'zen@example.com' },
-      });
-      expect(spongRes.SpongBadRequest).not.toHaveBeenCalled();
-      expect(spongRes.SpongUnprocessableContent).not.toHaveBeenCalled();
-    });
+      expect(ctx.json).toHaveBeenCalledTimes(1)
+      expect(validateSpy).toHaveBeenCalledWith({ ...loginBody }, LoginRule)
+      // login passes the raw body, not validation.data
+      expect(authService.login).toHaveBeenCalledWith(loginBody, ctx)
+      expect(result as unknown).toEqual(serviceResult)
+      expect(reply.UnprocessableContent).not.toHaveBeenCalled()
+    })
 
-    it('returns 422 when validation fails', async () => {
-      const errors = { password: ['Required'] };
+    it('returns 422 and does not call the service when validation fails', async () => {
+      const errors = { password: ['Required'] }
 
-      authService.login.mockResolvedValue({
-        error: true,
-        statusCode: 422,
-        message: 'Validation failed',
-        errors,
-      } satisfies ErrorResult);
+      ctx.json.mockResolvedValue({ email: 'zen@example.com' })
+      validateSpy.mockReturnValue({ valid: false, errors })
 
-      const result = await controller.login(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      const result = await run(controller.login, ctx, reply)
 
-      expect(spongRes.SpongUnprocessableContent).toHaveBeenCalledWith({
+      expect(reply.UnprocessableContent).toHaveBeenCalledWith({
         success: false,
         message: 'Validation failed',
         errors,
-      });
-
+      })
       expect(result as unknown).toEqual({
         status: 422,
-        body: {
-          success: false,
-          message: 'Validation failed',
-          errors,
-        },
-      });
-    });
+        body: { success: false, message: 'Validation failed', errors },
+      })
+      expect(authService.login).not.toHaveBeenCalled()
+    })
 
-    it('returns 400 when credentials are invalid', async () => {
-      authService.login.mockResolvedValue({
-        error: true,
-        statusCode: 400,
-        message: 'Invalid email or password',
-      } satisfies ErrorResult);
+    it('returns whatever the service returns, including error results', async () => {
+      const errorResult = { error: true, statusCode: 400, message: 'Invalid email or password' }
 
-      const result = await controller.login(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      ctx.json.mockResolvedValue(loginBody)
+      validateSpy.mockReturnValue({ valid: true, data: loginBody })
+      authService.login.mockResolvedValue(errorResult)
 
-      expect(spongRes.SpongBadRequest).toHaveBeenCalledWith({
-        success: false,
-        message: 'Invalid email or password',
-      });
+      const result = await run(controller.login, ctx, reply)
 
-      expect(result as unknown).toEqual({
-        status: 400,
-        body: {
-          success: false,
-          message: 'Invalid email or password',
-        },
-      });
-    });
-  });
+      expect(result as unknown).toEqual(errorResult)
+    })
+  })
 
   // ───────────────────────── logout ─────────────────────────
 
   describe('logout', () => {
-    it('returns the service result', async () => {
-      const logoutResult = {
-        success: true,
-        message: 'Logged out successfully',
-      };
+    it('calls the service with ctx and returns its result', async () => {
+      const logoutResult = { success: true, message: 'Logged out successfully' }
+      authService.logout.mockResolvedValue(logoutResult)
 
-      authService.logout.mockResolvedValue(logoutResult);
+      const result = await run(controller.logout, ctx, reply)
 
-      const result = await controller.logout(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
-
-      expect(authService.logout).toHaveBeenCalledWith(spongReq);
-
-      expect(result as unknown).toEqual(logoutResult);
-    });
-  });
+      expect(authService.logout).toHaveBeenCalledTimes(1)
+      expect(authService.logout).toHaveBeenCalledWith(ctx)
+      expect(result as unknown).toEqual(logoutResult)
+    })
+  })
 
   // ───────────────────────── me ─────────────────────────
 
   describe('me', () => {
     it('passes the authenticated user to the service and returns 200', async () => {
-      authService.me.mockResolvedValue(successResult);
+      const result = await run(controller.me, ctx, reply)
 
-      const result = await controller.me(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
-
-      expect(authService.me).toHaveBeenCalledWith(currentUser);
-
-      expect(spongRes.SpongOK).toHaveBeenCalledWith({
+      expect(authService.me).toHaveBeenCalledWith(currentUser)
+      expect(reply.OK).toHaveBeenCalledWith({
         success: true,
-        data: successResult.data,
-      });
-
+        data: serviceResult.data,
+      })
       expect(result as unknown).toEqual({
         status: 200,
-        body: {
-          success: true,
-          data: successResult.data,
-        },
-      });
-    });
-  });
+        body: { success: true, data: serviceResult.data },
+      })
+    })
+
+    it('forwards success: false from the service', async () => {
+      authService.me.mockResolvedValue({ success: false, data: undefined })
+
+      await run(controller.me, ctx, reply)
+
+      expect(reply.OK).toHaveBeenCalledWith({ success: false, data: undefined })
+    })
+  })
 
   // ───────────────────────── refreshToken ─────────────────────────
 
   describe('refreshToken', () => {
-    it('returns the service result when refresh succeeds', async () => {
-      const refreshResult = {
-        success: true,
-        message: 'Access token refreshed successfully',
-      };
+    it('calls the service with ctx and returns its result', async () => {
+      const refreshResult = { success: true, message: 'Access token refreshed successfully' }
+      authService.refreshToken.mockResolvedValue(refreshResult)
 
-      authService.refreshToken.mockResolvedValue(refreshResult);
+      const result = await run(controller.refreshToken, ctx, reply)
 
-      const result = await controller.refreshToken(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
+      expect(authService.refreshToken).toHaveBeenCalledTimes(1)
+      expect(authService.refreshToken).toHaveBeenCalledWith(ctx)
+      expect(result as unknown).toEqual(refreshResult)
+    })
 
-      expect(authService.refreshToken).toHaveBeenCalledWith(spongReq);
-      expect(result as unknown).toEqual(refreshResult);
-      expect(spongRes.SpongUnauthorized).not.toHaveBeenCalled();
-    });
+    it('returns error results from the service untouched', async () => {
+      const errorResult = { error: true, message: 'You are not authenticated' }
+      authService.refreshToken.mockResolvedValue(errorResult)
 
-    it('returns 401 when the refresh token is invalid', async () => {
-      authService.refreshToken.mockResolvedValue({
-        error: true,
-        message: 'You are not authenticated',
-      } satisfies ErrorResult);
+      const result = await run(controller.refreshToken, ctx, reply)
 
-      const result = await controller.refreshToken(
-        spongReq as unknown as Parameters<SpongHandler>[0],
-        spongRes as unknown as Parameters<SpongHandler>[1],
-      );
-
-      expect(spongRes.SpongUnauthorized).toHaveBeenCalledWith({
-        success: false,
-        message: 'You are not authenticated',
-      });
-
-      expect(result as unknown).toEqual({
-        status: 401,
-        body: {
-          success: false,
-          message: 'You are not authenticated',
-        },
-      });
-    });
-  });
-});
+      expect(result as unknown).toEqual(errorResult)
+    })
+  })
+})

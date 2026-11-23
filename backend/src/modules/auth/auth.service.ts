@@ -1,19 +1,27 @@
-import { CookieManager, type SameSite } from '@riser-bob/cookie';
-import type { TokenManager } from '../../config/token/token';
-import { sanitizeUser } from '../../utilities/sanitize-user';
-import type { FreelancerSchema } from '../freelancers/schemas/freelancer.schema';
-import type { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema';
-import type { UserVerificationSchema } from '../user-verifications/schemas/user-verification.schema';
-import { UserRole } from '../users/schemas/enums/users.enum';
-import type {
-  AuthenticationUser,
-  UserSchema,
-} from '../users/schemas/user.schema';
-import { Validator, type SpongRequest } from 'riser-bob';
-import { RgisterRule } from './rules/register.rule';
-import bcrypt from 'bcryptjs';
-import { JobTitle } from '../freelancers/schemas/enums/freelancers.enum';
-import { LoginRule } from './rules/login.rule';
+import { CookieManager, type SameSite } from '@lykosjs/cookie'
+import { sanitizeUser } from '../../utilities/sanitize-user'
+import type { FreelancerSchema } from '../freelancers/schemas/freelancer.schema'
+import type { UserProfileSchema } from '../user-profiles/schemas/user-profile.schema'
+import type { UserVerificationSchema } from '../user-verifications/schemas/user-verification.schema'
+import { UserRole } from '../users/schemas/enums/users.enum'
+import type { AuthenticationUser, UserSchema } from '../users/schemas/user.schema'
+import { BadRequestException, UnauthorizedException, type Context } from 'lykosjs'
+import bcrypt from 'bcryptjs'
+import { JobTitle } from '../freelancers/schemas/enums/freelancers.enum'
+import jwt from '../../config/token/token'
+
+export interface RegisterBody {
+  firstName: string
+  lastName: string
+  email: string
+  password: string
+  role: UserRole
+}
+
+export interface LoginBody {
+  email: string
+  password: string
+}
 
 export class AuthService {
   constructor(
@@ -21,7 +29,6 @@ export class AuthService {
     private readonly userProfileSchema: typeof UserProfileSchema,
     private readonly freelancerSchema: typeof FreelancerSchema,
     private readonly userVerificationSchema: typeof UserVerificationSchema,
-    private readonly tokenManager: TokenManager,
   ) {}
 
   private getCookieOptions(isLogout = false) {
@@ -30,7 +37,7 @@ export class AuthService {
       secure: false, // production : true // localhost: false
       sameSite: 'lax' as SameSite, // production : none // localhost: lax
       maxAge: isLogout ? 0 : 365 * 24 * 60 * 60 * 1000,
-    };
+    }
   }
 
   private getRefreshCookieOptions() {
@@ -40,44 +47,22 @@ export class AuthService {
       sameSite: 'lax' as SameSite, // production : none // localhost: lax
       path: '/',
       maxAge: 30 * 24 * 60 * 60 * 1000,
-    };
+    }
   }
 
-  async register(
-    body: {
-      firstName: string;
-      lastName: string;
-      email: string;
-      password: string;
-      role: UserRole;
-    },
-    spongReq: SpongRequest,
-  ) {
-    const validation = Validator.validate(body, RgisterRule);
+  async register(body: RegisterBody, ctx: Context) {
+    const { firstName, lastName, email, password, role } = body
 
-    if (!validation.valid) {
-      return {
-        error: true,
-        statusCode: 422,
-        message: 'Validation failed',
-        errors: validation.errors,
-      } as const;
-    }
-
-    const { firstName, lastName, email, password, role } =
-      validation.data as UserSchema;
-
-    const exisitng = await this.userSchema.findOne({ where: { email } });
+    const exisitng = await this.userSchema.findOne({ where: { email } })
 
     if (exisitng) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Unable to complete registration',
-      } as const;
+      })
     }
 
-    const hashed = await bcrypt.hash(password, 12);
+    const hashed = await bcrypt.hash(password, 12)
 
     const newUser = await this.userSchema.create({
       firstName,
@@ -89,7 +74,7 @@ export class AuthService {
       balance: 0,
       frozenBalance: 0,
       lastLoginAt: new Date(),
-    });
+    })
 
     await this.userProfileSchema.create({
       userId: newUser.id,
@@ -102,7 +87,7 @@ export class AuthService {
         publicId: '',
       },
       bio: 'No bio yet.',
-    });
+    })
 
     if (newUser.role === UserRole.FREELANCER) {
       await this.freelancerSchema.create({
@@ -114,30 +99,27 @@ export class AuthService {
         completedOrders: 0,
         ratingCount: 0,
         ratingAverage: 0,
-      });
+      })
     }
 
-    const accessToken = this.tokenManager.generateAccessToken({
+    const { accessToken, refreshToken } = jwt.signPair({
       id: newUser.id,
-      isActive: newUser.isActive,
       role: newUser.role,
-    });
-
-    const refreshToken = this.tokenManager.generateRefreshToken({
-      id: newUser.id,
       isActive: newUser.isActive,
-      role: newUser.role,
-    });
+    })
 
-    newUser.refreshToken = await bcrypt.hash(refreshToken, 12);
-    await newUser.save();
+    jwt.assertAccessToken(accessToken)
+    jwt.assertRefreshToken(refreshToken)
 
-    const cookies = CookieManager.fromRequest(spongReq.request);
+    newUser.refreshToken = await bcrypt.hash(refreshToken, 12)
+    await newUser.save()
 
-    cookies.set('token', accessToken, this.getCookieOptions());
-    cookies.set('refreshToken', refreshToken, this.getRefreshCookieOptions());
+    const cookies = CookieManager.fromRequest(ctx.request)
 
-    const safeUser = sanitizeUser(newUser);
+    cookies.set('token', accessToken, this.getCookieOptions())
+    cookies.set('refreshToken', refreshToken, this.getRefreshCookieOptions())
+
+    const safeUser = sanitizeUser(newUser)
 
     const response = new Response(
       JSON.stringify({
@@ -151,69 +133,49 @@ export class AuthService {
           'Content-Type': 'application/json',
         },
       },
-    );
+    )
 
-    return cookies.applyTo(response);
+    return cookies.applyTo(response)
   }
 
-  async login(
-    body: { email: string; password: string },
-    spongReq: SpongRequest,
-  ) {
-    const validation = Validator.validate(body, LoginRule);
+  async login(body: LoginBody, ctx: Context) {
+    const { email, password } = body
 
-    if (!validation.valid) {
-      return {
-        error: true,
-        statusCode: 422,
-        message: 'Validation failed',
-        errors: validation.errors,
-      } as const;
-    }
-
-    const { email, password } = validation.data as UserSchema;
-
-    const user = await this.userSchema.findOne({ where: { email } });
+    const user = await this.userSchema.findOne({ where: { email } })
 
     if (!user) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Invalid email or password',
-      } as const;
+      })
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    const isPasswordValid = await bcrypt.compare(password, user.password)
 
     if (!isPasswordValid) {
-      return {
-        error: true,
-        statusCode: 400,
+      throw new BadRequestException({
+        success: false,
         message: 'Invalid email or password',
-      } as const;
+      })
     }
 
-    const accessToken = this.tokenManager.generateAccessToken({
+    const { accessToken, refreshToken } = jwt.signPair({
       id: user.id,
-      isActive: user.isActive,
       role: user.role,
-    });
-
-    const refreshToken = this.tokenManager.generateRefreshToken({
-      id: user.id,
       isActive: user.isActive,
-      role: user.role,
-    });
+    })
 
-    user.refreshToken = await bcrypt.hash(refreshToken, 12);
+    jwt.assertAccessToken(accessToken)
+    jwt.assertRefreshToken(refreshToken)
+    user.refreshToken = await bcrypt.hash(refreshToken, 12)
 
-    user.lastLoginAt = new Date();
-    await user.save();
+    user.lastLoginAt = new Date()
+    await user.save()
 
-    const cookies = CookieManager.fromRequest(spongReq.request);
+    const cookies = CookieManager.fromRequest(ctx.request)
 
-    cookies.set('token', accessToken, this.getCookieOptions());
-    cookies.set('refreshToken', refreshToken, this.getRefreshCookieOptions());
+    cookies.set('token', accessToken, this.getCookieOptions())
+    cookies.set('refreshToken', refreshToken, this.getRefreshCookieOptions())
 
     const response = new Response(
       JSON.stringify({
@@ -227,16 +189,16 @@ export class AuthService {
           'Content-Type': 'application/json',
         },
       },
-    );
+    )
 
-    return cookies.applyTo(response);
+    return cookies.applyTo(response)
   }
 
-  async logout(spongReq: SpongRequest) {
-    const cookies = CookieManager.fromRequest(spongReq.request);
+  async logout(ctx: Context) {
+    const cookies = CookieManager.fromRequest(ctx.request)
 
-    cookies.delete('token', this.getCookieOptions(true));
-    cookies.delete('refreshToken', this.getRefreshCookieOptions());
+    cookies.delete('token', this.getCookieOptions(true))
+    cookies.delete('refreshToken', this.getRefreshCookieOptions())
 
     const response = new Response(
       JSON.stringify({
@@ -249,16 +211,19 @@ export class AuthService {
           'Content-Type': 'application/json',
         },
       },
-    );
+    )
 
-    return cookies.applyTo(response);
+    return cookies.applyTo(response)
   }
 
   async me(currentUser: AuthenticationUser) {
-    const user = await this.userSchema.findByPk(currentUser.id);
+    const user = await this.userSchema.findByPk(currentUser.id)
 
     if (!user) {
-      throw new Error('User not found');
+      throw new UnauthorizedException({
+        success: false,
+        message: 'User not found',
+      })
     }
 
     const profile = await this.userProfileSchema.findOne({
@@ -266,14 +231,14 @@ export class AuthService {
         userId: user.id,
       },
       attributes: ['id', 'avatar', 'cover', 'bio'],
-    });
+    })
 
     const verification = await this.userVerificationSchema.findOne({
       where: {
         userId: user.id,
       },
       attributes: ['id', 'status', 'submittedAt', 'rejectionReason'],
-    });
+    })
 
     return {
       success: true,
@@ -282,54 +247,54 @@ export class AuthService {
         profile,
         verification,
       },
-    };
+    }
   }
-  async refreshToken(spongReq: SpongRequest) {
-    const cookies = CookieManager.fromRequest(spongReq.request);
+  async refreshToken(ctx: Context) {
+    const cookies = CookieManager.fromRequest(ctx.request)
 
-    const refreshToken = cookies.get('refreshToken');
+    const refreshToken = cookies.get('refreshToken')
 
     if (!refreshToken) {
-      return {
-        error: true,
+      throw new UnauthorizedException({
+        success: false,
         message: 'You are not authenticated',
-      } as const;
+      })
     }
 
-    const payload = this.tokenManager.verifyRefreshToken(refreshToken);
+    const payload = jwt.verifyRefreshToken(refreshToken)
 
-    if (!payload) {
-      return {
-        error: true,
+    if (!payload || typeof payload.id !== 'string') {
+      throw new UnauthorizedException({
+        success: false,
         message: 'You are not authenticated',
-      } as const;
+      })
     }
 
-    const user = await this.userSchema.findByPk(payload.id);
+    const user = await this.userSchema.findByPk(payload.id)
 
     if (!user || !user.refreshToken) {
-      return {
-        error: true,
+      throw new UnauthorizedException({
+        success: false,
         message: 'You are not authenticated',
-      } as const;
+      })
     }
 
-    const valid = await bcrypt.compare(refreshToken, user.refreshToken);
+    const valid = await bcrypt.compare(refreshToken, user.refreshToken)
 
     if (!valid) {
-      return {
-        error: true,
+      throw new UnauthorizedException({
+        success: false,
         message: 'You are not authenticated',
-      } as const;
+      })
     }
 
-    const accessToken = this.tokenManager.generateAccessToken({
+    const accessToken = jwt.signAccessToken({
       id: user.id,
       isActive: user.isActive,
       role: user.role,
-    });
+    })
 
-    cookies.set('token', accessToken, this.getCookieOptions());
+    cookies.set('token', accessToken, this.getCookieOptions())
 
     const response = new Response(
       JSON.stringify({
@@ -342,8 +307,8 @@ export class AuthService {
           'Content-Type': 'application/json',
         },
       },
-    );
+    )
 
-    return cookies.applyTo(response);
+    return cookies.applyTo(response)
   }
 }

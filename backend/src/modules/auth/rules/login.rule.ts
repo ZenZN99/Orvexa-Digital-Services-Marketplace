@@ -1,6 +1,6 @@
-import type { ValidationSchema } from 'riser-bob';
+import { defineSchema, Validator } from 'lykosjs';
 
-export const LoginRule = {
-  email: ['required', 'email'],
-  password: ['required', 'string', 'minLength:8', 'maxLength:40'],
-} satisfies ValidationSchema;
+export const LoginRule = defineSchema({
+  email: Validator.string(3, 255).required().email(),
+  password: Validator.string(8, 40).required(),
+});

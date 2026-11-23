@@ -1,93 +1,73 @@
-import type { SpongHandler } from 'riser-bob';
-import { UserRole } from '../users/schemas/enums/users.enum';
-import type { AuthService } from './auth.service';
-import type { AuthenticationUser } from '../users/schemas/user.schema';
+import { Validator, type ContextHandler } from 'lykosjs'
+import type { AuthService, LoginBody, RegisterBody } from './auth.service'
+import type { AuthenticationUser } from '../users/schemas/user.schema'
+import { RegisterRule } from './rules/register.rule'
+import { LoginRule } from './rules/login.rule'
+import { verifyUser } from '../../config/token/verify-user'
 
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  readonly register: SpongHandler = async (spongReq, spongRes) => {
-    const body = await spongReq.json<{
-      firstName: string;
-      lastName: string;
-      email: string;
-      password: string;
-      role: UserRole;
-    }>();
+  readonly register: ContextHandler = async (ctx, reply) => {
+    const body = await ctx.json<RegisterBody>()
 
-    const result = await this.authService.register(body, spongReq);
+    const validation = Validator.validate({ ...body }, RegisterRule)
 
-    if ('error' in result) {
-      if (result.statusCode === 422) {
-        return spongRes.SpongUnprocessableContent({
-          success: false,
-          message: result.message,
-          errors: result.errors,
-        });
-      }
-
-      return spongRes.SpongBadRequest({
+    if (!validation.valid) {
+      return reply.UnprocessableContent({
         success: false,
-        message: result.message,
-      });
+        message: 'Validation failed',
+        errors: validation.errors,
+      })
     }
 
-    return result;
-  };
+    const result = await this.authService.register(validation.data, ctx)
 
-  readonly login: SpongHandler = async (spongReq, spongRes) => {
-    const body = await spongReq.json<{
-      email: string;
-      password: string;
-    }>();
+    return result
+  }
 
-    const result = await this.authService.login(body, spongReq);
+  readonly login: ContextHandler = async (ctx, reply) => {
+    const body = await ctx.json<LoginBody>()
 
-    if ('error' in result) {
-      if (result.statusCode === 422) {
-        return spongRes.SpongUnprocessableContent({
-          success: false,
-          message: result.message,
-          errors: result.errors,
-        });
-      }
+    const validation = Validator.validate({ ...body }, LoginRule)
 
-      return spongRes.SpongBadRequest({
+    if (!validation.valid) {
+      return reply.UnprocessableContent({
         success: false,
-        message: result.message,
-      });
+        message: 'Validation failed',
+        errors: validation.errors,
+      })
     }
 
-    return result;
-  };
+    const result = await this.authService.login(body, ctx)
 
-  readonly logout: SpongHandler = async (spongReq, spongRes) => {
-    const result = await this.authService.logout(spongReq);
+    return result
+  }
 
-    return result;
-  };
+  readonly logout: ContextHandler = async (ctx, reply) => {
+    const result = await this.authService.logout(ctx)
 
-  readonly me: SpongHandler = async (spongReq, spongRes) => {
-    const currentUser = spongReq.user!;
+    return result
+  }
 
-    const result = await this.authService.me(currentUser as AuthenticationUser);
+  readonly me: ContextHandler = async (ctx, reply) => {
+    const currentUser = ctx.user!
 
-    return spongRes.SpongOK({
+    const result = await this.authService.me(currentUser as AuthenticationUser)
+
+    return reply.OK({
       success: result.success,
       data: result.data,
-    });
-  };
+    })
+  }
 
-  readonly refreshToken: SpongHandler = async (spongReq, spongRes) => {
-    const result = await this.authService.refreshToken(spongReq);
+  readonly refreshToken: ContextHandler = async (ctx, reply) => {
+    const result = await this.authService.refreshToken(ctx)
 
-    if ('error' in result) {
-      return spongRes.SpongUnauthorized({
-        success: false,
-        message: result.message,
-      });
-    }
+    return result
+  }
 
-    return result;
-  };
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }

@@ -1,9 +1,10 @@
-import type { ValidationSchema } from 'riser-bob';
+import { Validator } from 'lykosjs';
+import { UserRole } from '../../users/schemas/enums/users.enum';
 
-export const RgisterRule = {
-  firstName: ['required', 'string', 'minLength:3', 'maxLength:50'],
-  lastName: ['required', 'string', 'minLength:3', 'maxLength:50'],
-  email: ['required', 'email'],
-  password: ['required', 'string', 'minLength:8', 'maxLength:40'],
-  role: ['required', 'enum:admin,support,freelancer,client'],
-} satisfies ValidationSchema;
+export const RegisterRule = {
+  firstName: Validator.string(3, 50).required(),
+  lastName: Validator.string(3, 50).required(),
+  email: Validator.string(3, 255).required().email(),
+  password: Validator.string(8, 40).required(),
+  role: Validator.enum(UserRole).required(),
+};
