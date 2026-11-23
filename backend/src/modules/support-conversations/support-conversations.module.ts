@@ -1,38 +1,34 @@
-import type { RiserBob } from 'riser-bob';
-import { AuthMiddleware } from 'riser-bob';
-import { SupportConversationsController } from './support-conversations.controller';
-import { SupportConversationsRouter } from './support-conversations.route';
-import { SupportConversationSchema } from './schemas/support-conversation.schema';
-import { UserSchema } from '../users/schemas/user.schema';
-import { verifyUser } from '../../config/token/verify-user';
-import { RolesMiddleware } from '../../config/middlewares/roles.middleware';
-import { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware';
-import { SupportConversationsService } from './support-conversations.service';
+import { bind, value, defineAuth, DIModule, Lykos, AuthMiddleware } from 'lykosjs'
+import { SupportConversationsController } from './support-conversations.controller'
+import { SupportConversationsRouter } from './support-conversations.route'
+import { SupportConversationsService } from './support-conversations.service'
+import { SupportConversationSchema } from './schemas/support-conversation.schema'
+import { UserSchema } from '../users/schemas/user.schema'
+import { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import { RolesMiddleware } from '../../config/middlewares/roles.middleware'
 
-export class SupportConversationsModule {
-  register(bob: RiserBob): void {
-    const service = new SupportConversationsService(
-      SupportConversationSchema,
-      UserSchema,
-    );
-    const controller = new SupportConversationsController(service);
-
-    const authMiddleware = new AuthMiddleware(verifyUser, {
-      mode: 'cookie',
-      cookieName: 'token',
-    });
-
-    const userActiveMiddleware = new UserActiveMiddleware();
-    const rolesMiddleware = new RolesMiddleware();
-
-    const router = new SupportConversationsRouter(
-      bob,
-      controller,
-      authMiddleware,
-      userActiveMiddleware,
-      rolesMiddleware,
-    );
-
-    router.register();
-  }
+export class SupportConversationsModule extends DIModule {
+  override providers = [
+    value(SupportConversationSchema),
+    value(UserSchema),
+    bind(SupportConversationsService, SupportConversationSchema, UserSchema),
+    UserActiveMiddleware,
+    RolesMiddleware,
+  ]
+  override controllers = [bind(SupportConversationsController, SupportConversationsService)]
+  override routers = [
+    bind(
+      SupportConversationsRouter,
+      Lykos,
+      SupportConversationsController,
+      AuthMiddleware,
+      UserActiveMiddleware,
+      RolesMiddleware,
+    ),
+  ]
+  override auth = defineAuth({
+    verifier: SupportConversationsController,
+    mode: 'cookie',
+    cookieName: 'token',
+  })
 }

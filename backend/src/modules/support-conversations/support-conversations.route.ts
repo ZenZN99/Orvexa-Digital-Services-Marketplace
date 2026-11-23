@@ -1,13 +1,12 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { SupportConversationsController } from "./support-conversations.controller";
-import type { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import type { RolesMiddleware } from "../../config/middlewares/roles.middleware";
-import { ProtectedMiddleware } from "../../config/middlewares/protected.middleware";
+import type { AuthMiddleware, Lykos } from 'lykosjs'
+import { SupportConversationsController } from './support-conversations.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
 
 export class SupportConversationsRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: SupportConversationsController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -19,40 +18,15 @@ export class SupportConversationsRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
-    // Protected routes
-    this.bob.spongPost(
-      "/api/support-conversations",
-      this.controller.create,
-      protectedMiddleware.auth(),
-      protectedMiddleware.freelancerAndClient(),
-    );
-
-    this.bob.spongGet(
-      "/api/support-conversations",
-      this.controller.findAll,
-      protectedMiddleware.auth(),
-      protectedMiddleware.adminAndSupport(),
-    );
-
-    this.bob.spongGet(
-      "/api/support-conversations/me",
-      this.controller.findMe,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongGet(
-      "/api/support-conversations/:conversationId",
-      this.controller.findOne,
-      protectedMiddleware.auth(),
-    );
-
-    this.bob.spongPut(
-      "/api/support-conversations/:conversationId",
-      this.controller.toggle,
-      protectedMiddleware.auth(),
-      protectedMiddleware.admin(),
-    );
+    this.app.group('/api/support-conversations', (auth) => {
+      // Protected routes
+      auth.POST('/', this.controller.create, protectedMiddleware.freelancerAndClient())
+      auth.GET('/', this.controller.findAll, protectedMiddleware.adminAndSupport())
+      auth.GET('/me', this.controller.findMe, protectedMiddleware.auth())
+      auth.GET('/:conversationId', this.controller.findOne, protectedMiddleware.auth())
+      auth.PUT('/:conversationId', this.controller.findOne, protectedMiddleware.admin())
+    })
   }
 }
