@@ -1,62 +1,64 @@
-import { Validator, type SpongHandler } from 'riser-bob';
-import type { PlatformWalletSchema } from './schemas/platform-wallet.schema';
-import type { UserSchema } from '../users/schemas/user.schema';
-import type { Sequelize } from 'sequelize';
-import { UserRole } from '../users/schemas/enums/users.enum';
-import { UpdateAmountRule } from './rules/update-amount';
+import type { PlatformWalletSchema } from './schemas/platform-wallet.schema'
+import type { UserSchema } from '../users/schemas/user.schema'
+import { UserRole } from '../users/schemas/enums/users.enum'
+import { UpdateAmountRule } from './rules/update-amount'
+import { InternalServerErrorException, Validator, type ContextHandler } from 'lykosjs'
+import { verifyUser } from '../../config/token/verify-user'
+import { sequelize } from '../../config/db/sequelize'
 
 export class PlatformWalletsController {
+  private readonly sequelize = sequelize
   constructor(
     private readonly platformWalletSchema: typeof PlatformWalletSchema,
     private readonly userSchema: typeof UserSchema,
-    private readonly sequelize: Sequelize,
   ) {}
-  readonly findBalance: SpongHandler = async (spongReq, spongRes) => {
-    const wallet = await this.platformWalletSchema.findOne();
+
+  readonly findBalance: ContextHandler = async (ctx, reply) => {
+    const wallet = await this.platformWalletSchema.findOne()
 
     if (!wallet) {
-      return spongRes.SpongNotFound({
+      return reply.NotFound({
         success: false,
         message: 'Platform wallet not found',
-      });
+      })
     }
 
-    return spongRes.SpongOK({
+    return reply.OK({
       success: true,
       data: {
         balance: Number(wallet.balance),
       },
-    });
-  };
+    })
+  }
 
-  readonly withdraw: SpongHandler = async (spongReq, spongRes) => {
-    const adminId = spongReq.user!.id;
+  readonly withdraw: ContextHandler = async (ctx, reply) => {
+    const adminId = ctx.user!.id
 
-    const { amount } = await spongReq.json<{ amount: number }>();
+    const { amount } = await ctx.json<{ amount: number }>()
 
-    const validation = Validator.validate({ amount }, UpdateAmountRule);
+    const validation = Validator.validate({ amount }, UpdateAmountRule)
 
     if (!validation.valid) {
-      return spongRes.SpongUnprocessableContent({
+      return reply.UnprocessableContent({
         success: false,
         message: 'Validation failed',
         errors: validation.errors,
-      });
+      })
     }
 
-    const transaction = await this.sequelize.transaction();
+    const transaction = await this.sequelize.transaction()
     try {
       const wallet = await this.platformWalletSchema.findOne({
         transaction,
         lock: transaction.LOCK.UPDATE,
-      });
+      })
 
       if (!wallet) {
-        await transaction.rollback();
-        return spongRes.SpongNotFound({
+        await transaction.rollback()
+        return reply.NotFound({
           success: false,
           message: 'Platform wallet not found',
-        });
+        })
       }
       // 2. Make sure the target user is an admin
       const admin = await this.userSchema.findOne({
@@ -66,45 +68,44 @@ export class PlatformWalletsController {
         },
         transaction,
         lock: transaction.LOCK.UPDATE,
-      });
+      })
 
       if (!admin) {
-        await transaction.rollback();
-        return spongRes.SpongNotFound({
+        await transaction.rollback()
+        return reply.NotFound({
           success: false,
           message: 'Admin not found',
-        });
+        })
       }
 
-      const walletBalance = Number(wallet.balance);
+      const walletBalance = Number(wallet.balance)
 
       // 3. Check platform balance
       if (walletBalance < amount) {
-        await transaction.rollback();
-        return spongRes.SpongBadRequest({
+        await transaction.rollback()
+        return reply.BadRequest({
           success: false,
-          message:
-            'Insufficient platform wallet balance to complete this operation.',
-        });
+          message: 'Insufficient platform wallet balance to complete this operation.',
+        })
       }
       // 4. Withdraw from platform
-      wallet.balance = walletBalance - amount;
+      wallet.balance = walletBalance - amount
 
       await wallet.save({
         transaction,
-      });
+      })
 
       // 5. Add money to admin balance
-      admin.balance = Number(admin.balance) + amount;
+      admin.balance = Number(admin.balance) + amount
 
       await admin.save({
         transaction,
-      });
+      })
 
       // 6. Commit
-      await transaction.commit();
+      await transaction.commit()
 
-      return spongRes.SpongOK({
+      return reply.OK({
         success: true,
         message: 'Funds transferred successfully.',
         data: {
@@ -112,10 +113,16 @@ export class PlatformWalletsController {
           platformBalance: Number(wallet.balance),
           adminBalance: Number(admin.balance),
         },
-      });
+      })
     } catch (error) {
-      await transaction.rollback();
-      throw error;
+      await transaction.rollback()
+      throw new InternalServerErrorException('Failed to withdraw amount', {
+        cause: error,
+      })
     }
-  };
+  }
+
+  verifyToken(token: string) {
+    return verifyUser(token)
+  }
 }

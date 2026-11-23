@@ -1,14 +1,13 @@
-import type { RiserBob } from 'riser-bob';
-import { AuthMiddleware } from 'riser-bob';
-import { PlatformWalletsController } from './platform-wallets.controller';
-import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware';
-import type { RolesMiddleware } from '../../config/middlewares/roles.middleware';
-import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware';
-import type { UserVerificationMiddleware } from '../../config/middlewares/user-verification.middleware';
+import { PlatformWalletsController } from './platform-wallets.controller'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { UserVerificationMiddleware } from '../../config/middlewares/user-verification.middleware'
+import type { AuthMiddleware, Lykos } from 'lykosjs'
 
 export class PlatformWalletsRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: PlatformWalletsController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -21,22 +20,16 @@ export class PlatformWalletsRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
     // Protected routes
 
-    this.bob.spongGet(
-      '/api/platform-wallets',
-      this.controller.findBalance,
-      protectedMiddleware.auth(),
-      protectedMiddleware.admin(),
-    );
+    this.app.GET('/api/platform-wallets', this.controller.findBalance, protectedMiddleware.admin())
 
-    this.bob.spongPost(
+    this.app.POST(
       '/api/platform-wallets',
       this.controller.withdraw,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
       protectedMiddleware.admin(),
-    );
+      this.userVerificationMiddleware.middleware,
+    )
   }
 }
