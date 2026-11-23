@@ -1,14 +1,13 @@
-import type { RiserBob } from "riser-bob";
-import { AuthMiddleware } from "riser-bob";
-import { PaymentsController } from "./payments.controller";
-import type { UserActiveMiddleware } from "../../config/middlewares/user-active.middleware";
-import type { RolesMiddleware } from "../../config/middlewares/roles.middleware";
-import { ProtectedMiddleware } from "../../config/middlewares/protected.middleware";
-import type { UserVerificationMiddleware } from "../../config/middlewares/user-verification.middleware";
+import type { Lykos, AuthMiddleware } from 'lykosjs'
+import { PaymentsController } from './payments.controller'
+import type { UserActiveMiddleware } from '../../config/middlewares/user-active.middleware'
+import type { RolesMiddleware } from '../../config/middlewares/roles.middleware'
+import { ProtectedMiddleware } from '../../config/middlewares/protected.middleware'
+import type { UserVerificationMiddleware } from '../../config/middlewares/user-verification.middleware'
 
 export class PaymentsRouter {
   constructor(
-    private readonly bob: RiserBob,
+    private readonly app: Lykos,
     private readonly controller: PaymentsController,
     private readonly authMiddleware: AuthMiddleware,
     private readonly userActiveMiddleware: UserActiveMiddleware,
@@ -21,48 +20,29 @@ export class PaymentsRouter {
       this.authMiddleware,
       this.userActiveMiddleware,
       this.rolesMiddleware,
-    );
+    )
 
     // Protected routes
+    this.app.group(
+      '/api/payments',
+      (auth) => {
+        auth.POST('/:orderId', this.controller.pay, protectedMiddleware.client())
+        auth.GET(
+          '/',
+          this.controller.findAll,
+          protectedMiddleware.admin(),
+          this.userActiveMiddleware.middleware,
+        )
+        auth.GET('/me', this.controller.findMe, protectedMiddleware.client())
+        auth.GET('/:paymentId', this.controller.findOne, protectedMiddleware.client())
 
-    this.bob.spongPost(
-      "/api/payments/:orderId",
-      this.controller.pay,
-      protectedMiddleware.auth(),
+        auth.PATCH(
+          '/recharge-balance',
+          this.controller.rechargeBalance,
+          protectedMiddleware.client(),
+        )
+      },
       this.userVerificationMiddleware.middleware,
-      protectedMiddleware.client(),
-    );
-
-    this.bob.spongGet(
-      "/api/payments",
-      this.controller.findAll,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.admin(),
-    );
-
-    this.bob.spongGet(
-      "/api/payments/me",
-      this.controller.findMe,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.client(),
-    );
-
-    this.bob.spongGet(
-      "/api/payments/:paymentId",
-      this.controller.findOne,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.client(),
-    );
-
-    this.bob.spongPatch(
-      "/api/payments/recharge-balance",
-      this.controller.rechargeBalance,
-      protectedMiddleware.auth(),
-      this.userVerificationMiddleware.middleware,
-      protectedMiddleware.client(),
-    );
+    )
   }
 }

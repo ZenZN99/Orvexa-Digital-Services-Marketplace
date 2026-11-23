@@ -1,5 +1,5 @@
-import type { ValidationSchema } from "riser-bob";
+import { defineSchema, Validator } from 'lykosjs'
 
-export const RechargeBalanceRule = {
-  amount: ["required", "number", "min:1"],
-} satisfies ValidationSchema;
+export const RechargeBalanceRule = defineSchema({
+  amount: Validator.number(1, 5000).required(),
+})
