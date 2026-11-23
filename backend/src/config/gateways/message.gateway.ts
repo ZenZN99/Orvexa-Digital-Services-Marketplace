@@ -1,104 +1,116 @@
-import { Server, Socket } from "socket.io";
+import { Server, Socket } from 'socket.io'
 
 interface OnlineUser {
-  userId: string;
-  socketId: string;
+  userId: string
+  socketId: string
 }
 
 interface MessageData {
-  receiverId: string;
-  message: unknown;
+  receiverId: string
+  message: unknown
 }
 
 interface MessageDeletedData {
-  receiverId: string;
-  messageId: string;
+  receiverId: string
+  messageId: string
 }
 
-let onlineUsers: OnlineUser[] = [];
+let onlineUsers: OnlineUser[] = []
 
 // Add user socket
 const addUser = (userId: string, socketId: string): void => {
-  const exists = onlineUsers.some(
-    (user) => user.userId === userId && user.socketId === socketId,
-  );
+  const exists = onlineUsers.some((user) => user.userId === userId && user.socketId === socketId)
 
   if (!exists) {
-    onlineUsers.push({ userId, socketId });
+    onlineUsers.push({ userId, socketId })
   }
-};
+}
 
 // Remove socket
 const removeUser = (socketId: string): void => {
-  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId);
-};
+  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId)
+}
 
 // Get all sockets for user
 const getUsers = (userId: string): OnlineUser[] => {
-  return onlineUsers.filter((user) => user.userId === userId);
-};
+  return onlineUsers.filter((user) => user.userId === userId)
+}
 
 export class MessageGateway {
-  constructor(private readonly server: Server) {
-    this.server.on("connection", (client: Socket) => {
-      this.handleConnection(client);
+  private static server: Server | null = null
 
-      client.on("disconnect", () => {
-        this.handleDisconnect(client);
-      });
-    });
+  // Called once from launch.ts (replaces the old constructor logic)
+  static setServer(server: Server): void {
+    MessageGateway.server = server
+
+    server.on('connection', (client: Socket) => {
+      MessageGateway.handleConnection(client)
+
+      client.on('disconnect', () => {
+        MessageGateway.handleDisconnect(client)
+      })
+    })
   }
 
   // Connection
-  private handleConnection(client: Socket): void {
-    const user = client.data.user;
+  private static handleConnection(client: Socket): void {
+    const user = client.data.user
 
     if (!user) {
-      client.disconnect(true);
-      return;
+      client.disconnect(true)
+      return
     }
 
-    addUser(user.id, client.id);
+    addUser(user.id, client.id)
 
-    console.log("🟢 Message socket connected:", user.id);
-    console.log("📊 Online users:", onlineUsers);
+    console.log('🟢 Message socket connected:', user.id)
+    console.log('📊 Online users:', onlineUsers)
   }
 
   // Disconnect
-  private handleDisconnect(client: Socket): void {
-    removeUser(client.id);
+  private static handleDisconnect(client: Socket): void {
+    removeUser(client.id)
 
-    console.log("🔴 Message socket disconnected:", client.id);
-    console.log("📊 Online users:", onlineUsers);
+    console.log('🔴 Message socket disconnected:', client.id)
+    console.log('📊 Online users:', onlineUsers)
   }
 
   // Send message
   sendMessage(data: MessageData): void {
-    const receivers = getUsers(data.receiverId);
+    const server = MessageGateway.server
+    if (!server) {
+      console.warn('⚠️ MessageGateway: server not set yet')
+      return
+    }
 
-    console.log("📤 Sending message to:", data.receiverId);
-    console.log("📡 Active sockets:", receivers);
+    const receivers = getUsers(data.receiverId)
+
+    console.log('📤 Sending message to:', data.receiverId)
+    console.log('📡 Active sockets:', receivers)
 
     if (!receivers.length) {
-      console.log("⚠️ User is offline");
-      return;
+      console.log('⚠️ User is offline')
+      return
     }
 
     receivers.forEach((user) => {
-      this.server.to(user.socketId).emit("receive-message", data.message);
-    });
+      server.to(user.socketId).emit('receive-message', data.message)
+    })
   }
 
   // Message deleted
   sendMessageDeleted(data: MessageDeletedData): void {
-    const receivers = getUsers(data.receiverId);
+    const server = MessageGateway.server
+    if (!server) return
 
-    console.log("🗑️ Sending message deletion to:", data.receiverId);
+    const receivers = getUsers(data.receiverId)
+
+    console.log('🗑️ Sending message deletion to:', data.receiverId)
 
     receivers.forEach((user) => {
-      this.server.to(user.socketId).emit("message-deleted", {
+      server.to(user.socketId).emit('message-deleted', {
         messageId: data.messageId,
-      });
-    });
+      })
+    })
   }
 }

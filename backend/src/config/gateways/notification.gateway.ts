@@ -1,35 +1,33 @@
-import type { Server, Socket } from "socket.io";
+import type { Server, Socket } from 'socket.io'
 
 interface OnlineUser {
-  userId: string;
-  socketId: string;
+  userId: string
+  socketId: string
 }
 
-let onlineUsers: OnlineUser[] = [];
+let onlineUsers: OnlineUser[] = []
 
 // Add user (multi sockets support)
 const addUser = (userId: string, socketId: string) => {
-  const exists = onlineUsers.some(
-    (user) => user.userId === userId && user.socketId === socketId,
-  );
+  const exists = onlineUsers.some((user) => user.userId === userId && user.socketId === socketId)
 
   if (!exists) {
     onlineUsers.push({
       userId,
       socketId,
-    });
+    })
   }
-};
+}
 
 // Remove socket
 const removeUser = (socketId: string) => {
-  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId);
-};
+  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId)
+}
 
 // Get all sockets for user
 const getUsers = (userId: string) => {
-  return onlineUsers.filter((user) => user.userId === userId);
-};
+  return onlineUsers.filter((user) => user.userId === userId)
+}
 
 /**
  * This gateway is responsible ONLY for connection management and
@@ -40,69 +38,62 @@ const getUsers = (userId: string) => {
  * NotificationSocketGateway.
  */
 export class NotificationGateway {
-  constructor(private readonly server: Server) {}
+  private static server: Server | null = null
 
-  // On connect
+  static setServer(server: Server) {
+    NotificationGateway.server = server
+  }
+
   handleConnection(client: Socket) {
-    const user = client.data.user;
+    const user = client.data.user
 
     if (!user) {
-      client.disconnect();
-      return;
+      client.disconnect()
+      return
     }
 
-    addUser(user.id, client.id);
-
-    console.log("🟢 User connected:", user.id);
-    console.log("📊 Online users:", onlineUsers);
+    addUser(user.id, client.id)
+    console.log('🟢 User connected:', user.id)
   }
 
-  // On disconnect
   handleDisconnect(client: Socket) {
-    removeUser(client.id);
-
-    console.log("🔴 Socket disconnected:", client.id);
-    console.log("📊 Online users:", onlineUsers);
+    removeUser(client.id)
+    console.log('🔴 Socket disconnected:', client.id)
   }
 
-  // Send notification
-  // NOTE: notification must be the FULL notification record.
-  // It must contain `id` at the root and the populated `sender`.
-  sendNotification(notification: {
-    id: string;
-    receiverId: string;
-    [key: string]: any;
-  }) {
-    const receivers = getUsers(notification.receiverId);
+  sendNotification(notification: { id: string; receiverId: string; [key: string]: any }) {
+    const server = NotificationGateway.server
+    if (!server) {
+      console.warn('⚠️ NotificationGateway: server not set yet')
+      return
+    }
 
-    console.log("📤 Sending notification to:", notification.receiverId);
-    console.log("📡 Active sockets:", receivers);
-
+    const receivers = getUsers(notification.receiverId)
     if (!receivers.length) {
-      console.log("⚠️ User not online");
-      return;
+      console.log('⚠️ User not online')
+      return
     }
 
     receivers.forEach((user) => {
-      this.server.to(user.socketId).emit("receive-notification", notification);
-    });
+      server.to(user.socketId).emit('receive-notification', notification)
+    })
   }
 
   sendMarkAsRead(receiverId: string, notificationId: string) {
-    const receivers = getUsers(receiverId);
+    const server = NotificationGateway.server
+    if (!server) return
 
-    receivers.forEach((user) => {
-      this.server.to(user.socketId).emit("notification-read", {
-        notificationId,
-      });
-    });
+    getUsers(receiverId).forEach((user) => {
+      server.to(user.socketId).emit('notification-read', { notificationId })
+    })
   }
 
   sendMarkAllAsRead(receiverId: string) {
-    const receivers = getUsers(receiverId);
+    const server = NotificationGateway.server
+    if (!server) return
 
-    receivers.forEach((user) => {
-      this.server.to(user.socketId).emit("notifications-marked-as-read");
-    });
+    getUsers(receiverId).forEach((user) => {
+      server.to(user.socketId).emit('notifications-marked-as-read')
+    })
   }
 }

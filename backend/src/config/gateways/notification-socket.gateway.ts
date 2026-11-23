@@ -1,5 +1,5 @@
-import { Socket } from "socket.io";
-import type { NotificationsService } from "../../modules/notifications/notifications.service";
+import { Socket } from 'socket.io'
+import type { NotificationsService } from '../../modules/notifications/notifications.service'
 
 export class NotificationSocketGateway {
   constructor(private readonly notificationsService: NotificationsService) {}
@@ -8,15 +8,15 @@ export class NotificationSocketGateway {
   async handleMarkAsRead(
     client: Socket,
     data: {
-      notificationId: string;
+      notificationId: string
     },
   ) {
-    const user = client.data.user;
+    const user = client.data.user
 
     if (!user) {
-      return;
+      return
     }
 
-    return this.notificationsService.markAsRead(user.id, data.notificationId);
+    return this.notificationsService.markAsRead(user.id, data.notificationId)
   }
 }

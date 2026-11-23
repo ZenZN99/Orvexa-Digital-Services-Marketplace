@@ -1,56 +1,54 @@
-import type { Server, Socket } from "socket.io";
+import type { Server, Socket } from 'socket.io'
 
 interface OnlineUser {
-  userId: string;
-  socketId: string;
+  userId: string
+  socketId: string
 }
 
-let onlineUsers: OnlineUser[] = [];
+let onlineUsers: OnlineUser[] = []
 
 const addUser = (userId: string, socketId: string) => {
-  const exists = onlineUsers.some(
-    (user) => user.userId === userId && user.socketId === socketId,
-  );
+  const exists = onlineUsers.some((user) => user.userId === userId && user.socketId === socketId)
 
   if (!exists) {
     onlineUsers.push({
       userId,
       socketId,
-    });
+    })
   }
-};
+}
 
 const removeUser = (socketId: string) => {
-  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId);
-};
+  onlineUsers = onlineUsers.filter((user) => user.socketId !== socketId)
+}
 
 const getOnlineUserIds = () => {
-  return [...new Set(onlineUsers.map((user) => user.userId))];
-};
+  return [...new Set(onlineUsers.map((user) => user.userId))]
+}
 
 export class PresenceGateway {
   constructor(private readonly server: Server) {}
 
   handleConnection(client: Socket) {
-    const user = client.data.user;
+    const user = client.data.user
 
     if (!user) {
-      client.disconnect();
-      return;
+      client.disconnect()
+      return
     }
 
-    addUser(user.id, client.id);
+    addUser(user.id, client.id)
 
-    console.log("🟢 Presence connected:", user.id);
+    console.log('🟢 Presence connected:', user.id)
 
-    this.server.emit("online-users", getOnlineUserIds());
+    this.server.emit('online-users', getOnlineUserIds())
   }
 
   handleDisconnect(client: Socket) {
-    removeUser(client.id);
+    removeUser(client.id)
 
-    console.log("🔴 Presence disconnected:", client.id);
+    console.log('🔴 Presence disconnected:', client.id)
 
-    this.server.emit("online-users", getOnlineUserIds());
+    this.server.emit('online-users', getOnlineUserIds())
   }
 }
