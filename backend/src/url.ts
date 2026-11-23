@@ -1,1 +1,1 @@
-export const FRONTEND_URL = "https://orvexa-digital.vercel.app";
+export const FRONTEND_URL = 'http://localhost:3000'
