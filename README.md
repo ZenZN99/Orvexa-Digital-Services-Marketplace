@@ -10,7 +10,7 @@
 
 **Orvexa** is a full-stack freelance services marketplace. Clients discover and buy services, pay securely through an escrow-style balance, and collaborate with freelancers inside real-time contract chats. Admins and support staff manage the whole platform from a dedicated dashboard.
 
-This folder contains the **Next.js frontend**. The API lives in [`./backend`](./backend/README.md) (**RiserBob · Bun · TypeScript · PostgreSQL · Redis · BullMQ · Socket.IO**).
+This folder contains the **Next.js frontend**. The API lives in [`./backend`](./backend/README.md) (**LykosJS · Bun · TypeScript · PostgreSQL · Redis · BullMQ · Socket.IO**).
 
 ---
 
@@ -54,7 +54,7 @@ This folder contains the **Next.js frontend**. The API lives in [`./backend`](./
 
 - Editable **freelancer profile**: avatar, cover, job title, about, skills, website, quick stats and ratings
 - **Create / edit services** with image upload, features, keywords, price, delivery time and a **live preview**
-- **My services** page with status filters (`pending`, `published`, `rejected`) and the admin's rejection reason
+- **My services** page with status filters (*`pending`*, *`published`*, *`rejected`*) and the admin's rejection reason
 - **Deliver work** from the contract page and get paid on acceptance
 - Reviews received and completed-orders statistics
 
@@ -76,7 +76,7 @@ This folder contains the **Next.js frontend**. The API lives in [`./backend`](./
 - Open a support conversation, chat with the support team, attach files
 - Conversation list with status and unread indicators
 
-### Admin / Support dashboard (`/admin`)
+### Admin / Support dashboard (*`/admin`*)
 
 - **Dashboard** with animated stats, revenue and contract-status overview
 - **Users** management: roles, block, delete, and **verification review**
@@ -96,23 +96,23 @@ This folder contains the **Next.js frontend**. The API lives in [`./backend`](./
 
 ## Tech Stack
 
-| Area               | Technology                                              |
-| ------------------ | ------------------------------------------------------- |
-| Frontend Framework | **Next.js 16** (App Router)                             |
-| UI Library         | **React 19**                                            |
-| Language           | **TypeScript**                                          |
-| Styling            | **Tailwind CSS 4**                                      |
-| State Management   | **Zustand** (auth, notifications, messages, presence)   |
-| Frontend Real-time | **socket.io-client**                                    |
-| Backend Framework  | **RiserBob 1.1.0**                                      |
-| Backend Runtime    | **Bun**                                                 |
-| Backend Language   | **TypeScript**                                          |
-| Database           | **PostgreSQL**                                          |
-| Cache              | **Redis**                                               |
-| Background Jobs    | **BullMQ**                                              |
-| Backend Real-time  | **Socket.IO**                                           |
-| Icons / UX         | `lucide-react`, `react-hot-toast`, `emoji-picker-react` |
-| Linting            | ESLint 9 + `eslint-config-next`                         |
+| Area | Technology |
+|---|---|
+| Frontend Framework | **Next.js 16** (App Router) |
+| UI Library | **React 19** |
+| Language | **TypeScript** |
+| Styling | **Tailwind CSS 4** |
+| State Management | **Zustand** (auth, notifications, messages, presence) |
+| Frontend Real-time | **socket.io-client** |
+| Backend Framework | **LykosJS** |
+| Backend Runtime | **Bun** |
+| Backend Language | **TypeScript** |
+| Database | **PostgreSQL** |
+| Cache | **Redis** |
+| Background Jobs | **BullMQ** |
+| Backend Real-time | **Socket.IO** |
+| Icons / UX | *`lucide-react`*, *`react-hot-toast`*, *`emoji-picker-react`* |
+| Linting | ESLint 9 + *`eslint-config-next`* |
 
 ---
 
@@ -150,23 +150,23 @@ frontend/
 └── public/
 ```
 
-Each page follows the same convention: `page.tsx` composes small, focused components from a sibling `components/` folder, with `utils/` for formatting and status helpers.
+Each page follows the same convention: *`page.tsx`* composes small, focused components from a sibling *`components/`* folder, with *`utils/`* for formatting and status helpers.
 
 ---
 
 ## How It Works
 
-**API layer.** All HTTP calls go through a single `request()` wrapper (`app/apis/request.ts`) that:
+**API layer.** All HTTP calls go through a single *`request()`* wrapper (*`app/apis/request.ts`*) that:
 
-- sends cookies (`credentials: "include"`) — tokens are HTTP-only and never exposed to JavaScript,
-- automatically calls the refresh endpoint and **retries once** when the access token expires (`401`),
+- sends cookies (*`credentials: "include"`*) — tokens are HTTP-only and never exposed to JavaScript,
+- automatically calls the refresh endpoint and **retries once** when the access token expires (*`401`*),
 - throws the backend error payload so components can show clean toast messages.
 
-**Backend.** The API is powered by **RiserBob**, a TypeScript HTTP framework running on Bun. It handles HTTP routing, request processing, validation and middleware integration, while the backend modules implement the application's business logic and interact with PostgreSQL, Redis, BullMQ and Socket.IO.
+**Backend.** The API is powered by **LykosJS**, a TypeScript HTTP framework running on Bun. It handles HTTP routing, request processing, validation and middleware integration, while the backend modules implement the application's business logic and interact with PostgreSQL, Redis, BullMQ and Socket.IO.
 
-**State.** Zustand stores hold the current user, notifications, chat messages and online users. `LayoutClient` loads the user on startup and, once authenticated, connects the presence, notification and message sockets.
+**State.** Zustand stores hold the current user, notifications, chat messages and online users. *`LayoutClient`* loads the user on startup and, once authenticated, connects the presence, notification and message sockets.
 
-**Access control.** Route guards (`AuthMiddleware`, `ClientMiddleware`, `FreelancerMiddleware`, `AdminMiddleware`) and a `ProtectedRoute` component show a forbidden state or redirect when a role is not allowed. The backend enforces the same rules on every endpoint — the frontend guards are for UX, not security.
+**Access control.** Route guards (*`AuthMiddleware`*, *`ClientMiddleware`*, *`FreelancerMiddleware`*, *`AdminMiddleware`*) and a *`ProtectedRoute`* component show a forbidden state or redirect when a role is not allowed. The backend enforces the same rules on every endpoint — the frontend guards are for UX, not security.
 
 ---
 
@@ -182,18 +182,18 @@ npm run dev
 
 Open **http://localhost:3000**.
 
-| Script          | Description                  |
-| --------------- | ---------------------------- |
-| `npm run dev`   | Start the development server |
-| `npm run build` | Production build             |
-| `npm start`     | Run the production build     |
-| `npm run lint`  | Lint the project             |
+| Script | Description |
+|---|---|
+| *`npm run dev`* | Start the development server |
+| *`npm run build`* | Production build |
+| *`npm start`* | Run the production build |
+| *`npm run lint`* | Lint the project |
 
 ### Configuration
 
-- The backend URL is set in `app/apis/request.ts` (`BACKEND_URL`, default `http://localhost:4001`).
-- Remote images are allowed from `res.cloudinary.com` in `next.config.ts`.
-- The backend allows CORS only from `http://localhost:3000` by default (see `backend/src/url.ts`).
+- The backend URL is set in *`app/apis/request.ts`* (*`BACKEND_URL`*, default *`http://localhost:4001`*).
+- Remote images are allowed from *`res.cloudinary.com`* in *`next.config.ts`*.
+- The backend allows CORS only from *`http://localhost:3000`* by default (see *`backend/src/url.ts`*).
 
 ### Run the whole project
 
@@ -209,13 +209,13 @@ npm install
 npm run dev
 ```
 
-Optionally seed demo data with the backend's seed script (demo admin: `admin@orvexa.com`).
+Optionally seed demo data with the backend's seed script (demo admin: *`admin@orvexa.com`*).
 
 ---
 
 ## Roadmap
 
-- Move `BACKEND_URL` to an environment variable (`NEXT_PUBLIC_API_URL`)
+- Move *`BACKEND_URL`* to an environment variable (*`NEXT_PUBLIC_API_URL`*)
 - Dispute / cancellation flow for contracts
 - Real payment gateway for balance top-ups
 - Localization (Arabic / RTL) and dark/light theme
@@ -225,4 +225,4 @@ Optionally seed demo data with the backend's seed script (demo admin: `admin@orv
 
 ## Related
 
-- 📘 **Backend documentation:** [`./backend/README.md`](./backend/README.md) — RiserBob architecture, API structure, contract lifecycle, payment race-condition handling and BullMQ-based contract expiration.
+- 📘 **Backend documentation:** [`./backend/README.md`](./backend/README.md) — LykosJS architecture, API structure, contract lifecycle, payment race-condition handling and BullMQ-based contract expiration.
